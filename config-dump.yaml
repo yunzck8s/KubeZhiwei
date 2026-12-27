@@ -1,0 +1,80 @@
+# OOM Dump 功能配置
+dump:
+  # S3 兼容对象存储配置（RustFS / MinIO / 外部 S3）
+  minio:
+    # S3 服务地址（不含 http://，留空默认不启用；生产/HA 推荐通过环境变量 KUBEA_S3_* 注入）
+    endpoint: ""
+    # Access Key
+    access_key: ""
+    # Secret Key
+    secret_key: ""
+    # 存储桶名称
+    bucket_name: "heap-dumps"
+    # 是否使用 SSL
+    use_ssl: false
+    # 区域（可选）
+    region: ""
+  # 容器内 dump 文件路径
+  dump_path: "/dumps"
+  # 是否启用自动上传（OOM 时自动上传 dump 到 MinIO）
+  enable_auto_upload: true
+  # 是否启用告警通知（dump 完成后发送通知）
+  enable_notification: true
+  # dump 文件保留天数
+  retention_days: 30
+
+# 日志 OOM 自动 Dump 配置
+log_oom_autodump:
+  # 是否启用自动 OOM Dump
+  enabled: true
+  # 触发模式: hybrid（默认：已由 Webhook 注入的 Pod 仅走 /oom-hook 回调，存量老 Pod 保留日志兜底）| hook（仅回调）| log（仅日志）
+  trigger_mode: "hybrid"
+
+  # 可选：强制指定日志后端，跳过 K8s 版本识别
+  # 取值: loki_standalone | loki_cluster | vlog_cluster
+  # force_backend: ""
+
+  # 按 K8s 版本自动选择日志组件
+  backends:
+    loki_standalone:
+      timeout: 30
+    loki_cluster:
+      timeout: 30
+    vlog_cluster:
+      timeout: 30
+
+  # Loki 配置（兼容旧配置；默认与 loki_cluster 对齐）
+  loki:
+    timeout: 30
+    mode: "microservices"
+
+  # 查询配置
+  query:
+    # 轮询间隔（秒）
+    poll_interval: 60
+    # 每次查询回溯窗口（秒），应略大于轮询间隔避免遗漏
+    lookback_window: 120
+    # 目标命名空间列表
+    target_namespaces:
+      - "default"
+    # 排除的应用列表（按 app 标签精确匹配，排除自身避免自触发）
+    exclude_apps:
+      - "kubea"
+    # OOM 匹配模式（正则）
+    patterns:
+      - "java.lang.OutOfMemoryError"
+      - "OutOfMemoryError: Java heap space"
+      - "OutOfMemoryError: GC overhead limit exceeded"
+      - "OutOfMemoryError: Metaspace"
+
+  # 去重配置
+  dedup:
+    # 空窗期（小时）- 同一 Deployment 自动 dump 后，此期间内再 OOM 不 dump；期间发版（镜像变化）则重新计窗
+    dump_window_hours: 24
+    # 空窗期记录持久化文件
+    state_file: "./data/oom_dump_windows.json"
+
+  # 自动触发配置
+  auto_trigger:
+    # 默认集群名称
+    default_cluster: "TST-1"

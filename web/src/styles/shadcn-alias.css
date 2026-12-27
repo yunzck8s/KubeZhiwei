@@ -1,0 +1,39 @@
+/* shadcn/ui 语义变量别名（DESIGN.md §1.1 末尾 / 门禁 N3）。
+ * 只做别名：一律指向 var(--cds-*)，随 <html data-mode data-accent> 自动翻转；
+ * 此文件禁止出现 #hex / rgb() 字面量，也不声明 --chart-*（图表色只走 echartTheme.ts）。
+ * --primary 仅指主 CTA（--cds-cta-*），不是链接/焦点/选中色（后者为 --cds-interact）。 */
+/* 选择器必须覆盖每一个会重定义 --cds-* 的元素（tokens.css：:root / [data-mode] / .dark / [data-accent]）：
+ * 自定义属性在声明它的元素上就解析完，只写 :root 会让嵌套的 data-mode="dark" 子树（如 CodeBlock）里
+ * 经别名的 bg-primary / text-foreground 仍停在父级的浅色值（R6）。 */
+:root,
+[data-mode],
+.dark,
+[data-accent] {
+  --background: var(--cds-surface-1);
+  --foreground: var(--cds-text-primary);
+  --card: var(--cds-surface-2);
+  --card-foreground: var(--cds-text-primary);
+  --popover: var(--cds-surface-popover);
+  --popover-foreground: var(--cds-text-primary);
+  --primary: var(--cds-cta-bg);
+  --primary-foreground: var(--cds-cta-text);
+  --secondary: var(--cds-surface-3);
+  --secondary-foreground: var(--cds-text-primary);
+  --muted: var(--cds-surface-3);
+  --muted-foreground: var(--cds-text-tertiary);
+  --accent: var(--cds-surface-3);
+  --accent-foreground: var(--cds-text-primary);
+  --destructive: var(--cds-error);
+  --border: var(--cds-border);
+  --input: var(--cds-input-border);
+  --ring: var(--cds-interact);
+  --radius: var(--cds-radius);
+  --sidebar: var(--cds-surface-0);
+  --sidebar-foreground: var(--cds-text-primary);
+  --sidebar-primary: var(--cds-interact);
+  --sidebar-primary-foreground: var(--cds-cta-text);
+  --sidebar-accent: var(--cds-surface-3);
+  --sidebar-accent-foreground: var(--cds-text-primary);
+  --sidebar-border: var(--cds-border);
+  --sidebar-ring: var(--cds-interact);
+}

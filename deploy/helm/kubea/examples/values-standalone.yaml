@@ -1,0 +1,32 @@
+# ==============================================================================
+# 单机兼容模式参考 Values（本地 JSON/文件持久化 + 关闭所有内置中间件子 Chart）
+#   helm upgrade --install kubea deploy/helm/kubea -n kubea-system --create-namespace -f deploy/helm/kubea/examples/values-standalone.yaml
+# ==============================================================================
+
+replicaCount: 1
+
+ha:
+  enabled: false
+  sidecarStorageMode: "local"
+  legacyImportMode: "auto"
+
+postgresql:
+  enabled: false
+
+valkey:
+  enabled: false
+
+rustfs:
+  enabled: false
+
+persistence:
+  enabled: true
+  size: 10Gi
+  retainOnUninstall: true
+
+sidecar:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 10Gi
+    retainOnUninstall: true

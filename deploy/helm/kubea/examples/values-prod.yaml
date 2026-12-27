@@ -1,0 +1,143 @@
+# ==============================================================================
+# 生产环境 HA 参考 Values（无状态双副本控制面 + 外置 PostgreSQL 18 + Valkey 9.1 + S3 对象存储）
+# 建议：生产/GitOps 使用外部提前创建的 Secret（global.existingSecret + secrets.create=false），
+#      其中按需包含 KUBEA_PG_DSN（或 KUBEA_PG_PASSWORD）、KUBEA_VALKEY_ADDRS/KUBEA_VALKEY_PASSWORD、
+#      KUBEA_S3_ACCESS_KEY/KUBEA_S3_SECRET_KEY、KUBEA_SECRET_KEY（>=16 字节独立主密钥）、
+#      KUBEA_ADMIN_PWD（强口令），以及启用 Sidecar 时必需的 KUBEA_AGENT_SIDECAR_TOKEN 与 KUBEA_AGENT_MCP_TOKEN。
+#      全新空库安装保持 legacyImportMode="skip" 即可直接启动；
+#      若从存量单机实例割接，请先通过 --set legacyMigration.enabled=true --set legacyMigration.migrateOnly=true
+#      --set legacyMigration.existingClaim=<旧PVC名> 执行离线迁移 Job（完成 S3 对象校验后），再关闭 migrateOnly 并改用 strict。
+# ==============================================================================
+
+global:
+  existingSecret: "kubea-prod-secrets"
+
+clusterName: "prod-cluster"
+replicaCount: 2
+
+ha:
+  enabled: true
+  leaseName: "kubea-leader"
+  sidecarStorageMode: "remote"
+  # 全新空库 HA 默认 skip；存量单机升级完成离线迁移 Job 后可收紧为 "strict"
+  legacyImportMode: "skip"
+
+postgresql:
+  enabled: false
+  external:
+    host: "postgres.example.com"
+    port: 5432
+    database: "kubea"
+    user: "kubea"
+    sslMode: "require"
+  pool:
+    autoMigrate: true
+
+valkey:
+  enabled: false
+  external:
+    mode: "sentinel"
+    masterName: "mymaster"
+    sentinelAuth: true
+
+rustfs:
+  enabled: false
+
+server:
+  image:
+    tag: "3.0.0"
+    pullPolicy: IfNotPresent
+  podAntiAffinity: "soft"
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  tmpVolume:
+    sizeLimit: "8Gi"
+
+sidecar:
+  enabled: true
+  image:
+    tag: "3.0.0"
+    pullPolicy: IfNotPresent
+  # 生产环境默认 Go-MCP-Only 零 RBAC 侧车（none：不挂载 SA Token、不创建 Sidecar ClusterRole、关闭内置 kubernetes-mcp-server）；
+  # 如需显式启用侧车直连集群，可改为 "readonly" 或 "recovery" 并同步调整 k8sMcpEnabled / k8sMcpAccess
+  rbac:
+    mode: "none"
+  settings:
+    k8sMcpEnabled: false
+    k8sMcpAccess: "readonly"
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 20Gi
+    retainOnUninstall: true
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+# 生产建议关闭 NodePort，改用集群 Ingress 或内网 LoadBalancer
+externalService:
+  enabled: false
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  hosts:
+    - host: kubea.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# HA 无状态多副本主控不挂载 /app/data PVC；Sidecar 独立持久化请见 sidecar.persistence
+persistence:
+  enabled: false
+
+rbac:
+  create: true
+  # 生产环境收敛为显式最小权限，如需动态管理特定 CRD 可在 extraRules 补充
+  allowWildcardCRs: false
+  extraRules: []
+
+secrets:
+  create: false
+
+integrations:
+  notifiers:
+    activeClients:
+      - wechat
+  clickhouse:
+    host: "clickhouse.example.com"
+    port: 9000
+    database: "nginxlogs"
+    username: "default"
+  minio:
+    endpoint: "s3.example.com:9000"
+    externalEndpoint: "https://s3-public.example.com"
+    bucketName: "heap-dumps"
+    useSsl: false
+    region: "us-east-1"
+
+features:
+  oomAutoDump:
+    enabled: true
+    triggerMode: "hybrid"
+  nginxAlert:
+    enabled: true
+  trafficAlert:
+    enabled: false
+  alertPipeline:
+    repeatInterval: "4h"

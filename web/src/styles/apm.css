@@ -1,0 +1,74 @@
+/* 原生 APM 可观测工作台专用样式 —— Open Claude UI (CDS 2.0) 瀑布流与差分火焰图 */
+
+.cds-waterfall-row {
+  transition: background-color 90ms ease;
+}
+
+.cds-waterfall-row:hover {
+  background: var(--cds-surface-3);
+}
+
+.cds-waterfall-row[data-selected="true"] {
+  background: var(--cds-tint-interact);
+}
+
+.cds-profile-focus {
+  margin-bottom: 10px;
+  color: var(--cds-text-secondary);
+  font-size: 12px;
+}
+
+.cds-profile-focus-name {
+  max-width: min(100%, 440px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cds-text-primary);
+}
+
+.cds-profile-flamegraph {
+  max-height: min(58vh, 560px);
+  overflow: auto;
+  border-radius: var(--cds-radius);
+  background: var(--cds-surface-1);
+}
+
+.cds-profile-flame-row {
+  position: relative;
+  height: 25px;
+}
+
+.cds-profile-flame-frame {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+  color: var(--cds-text-primary);
+  background: color-mix(in srgb, var(--cds-interact) 24%, var(--cds-surface-3));
+  border: 0;
+  border-inline-end: var(--cds-ring-hairline) solid var(--cds-surface-1);
+  font: 11px var(--font-anthropic-mono);
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.cds-profile-flame-frame > span {
+  display: block;
+  padding-inline: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cds-profile-flame-frame:not(:disabled):is(:hover, :focus-visible) {
+  outline: 1px solid var(--cds-interact);
+  outline-offset: -1px;
+  filter: brightness(1.08);
+}
+
+.cds-profile-flame-frame:disabled {
+  cursor: default;
+}

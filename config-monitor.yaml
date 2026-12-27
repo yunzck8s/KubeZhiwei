@@ -1,0 +1,125 @@
+# Cloud 企业微信 Webhook 地址（可选）
+cloud_webhook_url: ""
+
+# 消息接收客户端，支持配置数组同时发送
+client:
+  - wechat
+
+notifiers:
+  wechat:
+    webhook_urls:
+      - "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=replace-with-your-key"
+  dingtalk:
+    webhook_urls:
+      - "https://oapi.dingtalk.com/robot/send?access_token=replace-with-your-token"
+  feishu:
+    webhook_urls:
+      - "https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+# 告警过滤规则配置（可选）
+filter:
+  # 基于告警名称的过滤规则
+  alert_name:
+    # 包含规则：为空表示不过滤名称；配置后仅匹配规则的外部 Prometheus 告警才会被发送（支持通配符*）
+    include: []
+    #  - "HighCPU*"              # 匹配以HighCPU开头的告警
+    #  - "*Memory*"              # 匹配包含Memory的告警
+    #  - "DiskSpaceLow"          # 精确匹配
+    #  - "DatabaseConnectionError" # 精确匹配
+    # 排除规则：匹配这些规则的告警不会被发送（优先级高于include）
+    exclude:
+      - "*Test*"                # 排除包含Test的告警
+      - "DebugAlert"            # 排除调试告警
+      - "InfoInhibitor"         # 排除信息抑制告警
+
+  # 基于告警级别的过滤规则  
+  severity:
+    # 包含规则：只发送这些级别的告警
+    include:
+      - "emergency"             # 紧急告警
+      - "critical"              # 严重告警
+      - "warning"               # 警告告警
+    # 排除规则：不发送这些级别的告警
+    exclude:
+      - "info"                  # 排除信息级别告警
+      - "none"                  # 排除none级别
+
+# -----------------------------------------------------------------------------------------------------
+
+# ClickHouse 数据库配置 (网站监控与大流量告警的数据源)
+clickhouse:
+  host: "clickhouse.example.com"
+  port: 9000
+  database: "nginxlogs"
+  username: "default"
+  password: ""
+
+# 网站与 SLA 监控配置
+monitor:
+  default_slo: 0.99
+  domain_slos:
+    "example.com": 0.999
+  # 域名白名单：/api/k8s/monitor/domains 仅返回匹配这些精确域名或其子域名的记录（排查扫描器噪声）；为空则不过滤
+  domain_allowlist: []
+  # SLA 运行时告警与过滤配置文件（前端在线修改后同步持久化到文件与 kubea-runtime-state ConfigMap）
+  sla_settings_file: "./data/monitor_sla_settings.json"
+  ignore_websocket: true
+  websocket_paths:
+    - "/ws"
+    - "*/ws/*"
+    - "*/websocket*"
+    - "/socket.io/*"
+
+# Nginx 接口级与微服务级 SLA 告警配置（仅 2xx/304 计为成功；可在前端 SLA 页面右上角在线热调优）
+nginx_alert:
+  # 是否开启 SLA 监控告警
+  enabled: true
+  # 检测周期（秒），默认 60
+  check_interval: 60
+  # 短窗（分钟，默认 1）与长窗（分钟，默认 60）及昨日同时段容差（±分钟，默认 5）
+  short_window_minutes: 1
+  long_window_minutes: 60
+  yesterday_pad_minutes: 5
+  # 最小样本数门槛
+  short_window_min_requests: 5
+  long_window_min_requests: 30
+  # 接口级错误率分位阈值（长窗内每短窗错误率分位）
+  interface_p99_error_rate_p3: 0.01     # 接口 P99 错误率 > 1% -> P3 (info)
+  interface_p95_error_rate_p2: 0.01     # 接口 P95 错误率 > 1% -> P2 (warning)
+  interface_p95_error_rate_p1: 0.03     # 接口 P95 错误率 > 3% -> P1 (critical)
+  # 接口级 P95 响应延迟双基准上涨波动阈值（较近 1h P95 均值且较昨日同时段 P95）
+  interface_p95_fluctuation_p1: 0.50    # 涨幅均 > 50% -> P1 (critical)
+  # 服务级错误率分位与 P95 波动阈值（跨入口聚合防重复轰炸，触发时自动核查近 24h 发布）
+  service_p99_error_rate_p1: 0.01       # 服务 P99 错误率 > 1% -> P1 (critical)
+  service_p95_fluctuation_p1: 0.30      # 涨幅均 > 30% -> P1 (critical)
+  # P95 延迟波动最小绝对增量门槛（毫秒）与防抖周期
+  fluctuation_min_delta_ms: 50
+  sustain_cycles: 3
+  resolve_cycles: 5
+
+# 统一告警管道（静默/抑制/去重与恢复通知），作用于 Alertmanager 转发、Nginx 接口告警、大流量告警
+alert_pipeline:
+  # 同一告警持续 firing 期间的重复提醒间隔（Go duration 格式）
+  repeat_interval: 1h
+  # 静默规则持久化文件（通过 /api/alerts/silences 接口管理）
+  silences_file: "silences.json"
+  # 抑制规则；不配置时使用内置默认规则：同 instance+path 下 nginx critical 抑制 nginx warning
+  #inhibit_rules:
+  #  - source_matchers: ["alert_type=nginx_performance", "severity=critical"]
+  #    target_matchers: ["alert_type=nginx_performance", "severity=warning"]
+  #    equal: ["instance", "path"]
+
+# 大流量告警配置
+traffic_alert:
+  # 是否启用大流量告警
+  enabled: false
+  # 检查间隔（秒）
+  check_interval: 300
+  # 请求大小阈值（字节），超过此值视为大请求
+  request_size_threshold: 1048576   # 1MB
+  # 响应大小阈值（字节），超过此值视为大响应  
+  response_size_threshold: 5242880  # 5MB
+  # 时间窗口（分钟），检查此时间段内的流量
+  time_window: 10
+  # 触发告警的大请求/响应数量阈值
+  count_threshold: 5

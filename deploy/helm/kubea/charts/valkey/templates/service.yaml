@@ -1,0 +1,40 @@
+{{- if eq .Values.mode "sentinel" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea-valkey.headlessName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-valkey.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: valkey
+      port: {{ .Values.service.port }}
+      targetPort: valkey
+      protocol: TCP
+  selector:
+    {{- include "kubea-valkey.selectorLabels" . | nindent 4 }}
+{{- else }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea-valkey.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-valkey.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: valkey
+      port: {{ .Values.service.port }}
+      targetPort: valkey
+      protocol: TCP
+  selector:
+    {{- include "kubea-valkey.selectorLabels" . | nindent 4 }}
+{{- end }}

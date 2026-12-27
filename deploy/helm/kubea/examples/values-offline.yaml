@@ -1,0 +1,27 @@
+# ==============================================================================
+# 离线全栈部署参考 Values（匹配 scripts/build-images.{sh,bat} 与 scripts/build-deps-images.{sh,bat}）
+# 用法：
+#   1. 目标环境加载离线镜像：
+#        docker load -i kubea-images-<TAG>-<arch>64.tar.gz
+#        docker load -i kubea-deps-images-<arch>64.tar.gz
+#   2. 安装（默认仓库 ghcr.io/yunzck8s、默认标签取 Chart.AppVersion）：
+#        helm upgrade --install kubea deploy/helm/kubea -n kubea-system --create-namespace \
+#          -f deploy/helm/kubea/examples/values-offline.yaml
+#   3. 若打包或推送至自定义仓库/标签，同步覆盖：
+#        --set global.imageRegistry=<私有仓库> --set server.image.tag=<TAG> --set sidecar.image.tag=<TAG>
+# ==============================================================================
+
+global:
+  # 与 build-images / build-deps-images 打包时的仓库前缀一致（中间件子 Chart 镜像也加此前缀）
+  imageRegistry: "ghcr.io/yunzck8s"
+
+server:
+  image:
+    tag: ""
+    pullPolicy: IfNotPresent
+
+sidecar:
+  enabled: true
+  image:
+    tag: ""
+    pullPolicy: IfNotPresent

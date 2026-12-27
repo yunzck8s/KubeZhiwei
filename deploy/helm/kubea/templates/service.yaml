@@ -1,0 +1,30 @@
+{{- if ne (include "kubea.isMigrationOnly" .) "true" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea.serviceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: api
+      port: {{ .Values.service.ports.api }}
+      targetPort: api
+      protocol: TCP
+    - name: webhook
+      port: {{ .Values.service.ports.webhook }}
+      targetPort: webhook
+      protocol: TCP
+    - name: admission
+      port: {{ .Values.service.ports.admission }}
+      targetPort: admission
+      protocol: TCP
+  selector:
+    {{- include "kubea.selectorLabels" . | nindent 4 }}
+{{- end }}

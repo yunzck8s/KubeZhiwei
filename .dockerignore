@@ -1,0 +1,67 @@
+# Git
+.git
+.gitignore
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# 构建产物
+KubeZhiwei
+main
+# 前端依赖与产物（由镜像内 frontend 构建阶段重新生成，避免 131M node_modules 进构建上下文）
+web/node_modules/
+web/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# 测试和覆盖
+*.test
+*.out
+coverage.*
+test-results/
+
+# 日志
+*.log
+logs/
+nohup.out
+
+# 临时文件
+*.tmp
+*.bak
+*.swp
+*~
+
+# 本地配置
+.env
+.env.*
+*.env.local
+
+# 文档（保留 README）
+*.md
+!README.md
+!DIFY_API.md
+
+# 本地 kubeconfig（不要打包进镜像）
+.kube/
+kubeconfig*
+*.kubeconfig
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Claude 配置
+.claude/
+
+# 部署文件（不需要打包进镜像）
+deploy/
+# 本地发布产物（镜像 tar 包，不进构建上下文）
+dist/
+
+# Arthas 预置包二进制（镜像由 Dockerfile 的 arthas 阶段自行下载生成，勿带入构建上下文）
+arthas/*.tar.gz

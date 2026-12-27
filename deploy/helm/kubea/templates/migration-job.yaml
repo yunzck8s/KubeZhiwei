@@ -1,0 +1,141 @@
+{{- if .Values.legacyMigration.enabled }}
+{{- $requireLegacyDir := ternary true .Values.legacyMigration.requireLegacyDir (kindIs "invalid" .Values.legacyMigration.requireLegacyDir) -}}
+{{- $migrationClaim := .Values.legacyMigration.existingClaim | default "" -}}
+{{- if and $requireLegacyDir (empty $migrationClaim) -}}
+{{- fail "legacyMigration.enabled=true with legacyMigration.requireLegacyDir=true requires legacyMigration.existingClaim to reference the existing standalone /app/data PVC" -}}
+{{- end -}}
+{{- $fullName := include "kubea.fullname" . -}}
+{{- $secretName := include "kubea.secretName" . -}}
+{{- $pgHost := include "kubea.postgresqlHost" . -}}
+{{- $pgPort := include "kubea.postgresqlPort" . -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "kubea.boundedName" (dict "base" $fullName "suffix" "legacy-import" "maxLen" 63) }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+    app.kubernetes.io/component: legacy-migration
+spec:
+  backoffLimit: {{ .Values.legacyMigration.backoffLimit | default 3 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubea.labels" . | nindent 8 }}
+        app.kubernetes.io/component: legacy-migration
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "kubea.serviceAccountName" . }}
+      restartPolicy: OnFailure
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $pgHost }}
+      initContainers:
+        - name: wait-for-pg
+          image: {{ include "kubea.image" (dict "global" .Values.global "image" .Values.server.image "defaultTag" .Chart.AppVersion) }}
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              echo "Waiting for PostgreSQL ${PG_HOST}:${PG_PORT}..."
+              until nc -z -w 2 "${PG_HOST}" "${PG_PORT}"; do
+                sleep 2
+              done
+          env:
+            - name: PG_HOST
+              value: {{ $pgHost | quote }}
+            - name: PG_PORT
+              value: {{ $pgPort | quote }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- end }}
+      containers:
+        - name: legacy-import
+          image: {{ include "kubea.image" (dict "global" .Values.global "image" .Values.server.image "defaultTag" .Chart.AppVersion) }}
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          args:
+            - "-config"
+            - "/etc/kubea/config.yaml"
+            - "--migrate-legacy"
+            {{- if $requireLegacyDir }}
+            - "--require-legacy-dir"
+            {{- end }}
+          env:
+            - name: KUBEA_IN_CLUSTER
+              value: {{ .Values.server.inCluster | quote }}
+            - name: KUBEA_CLUSTER_NAME
+              value: {{ .Values.clusterName | quote }}
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: KUBEA_HA_ENABLED
+              value: {{ .Values.ha.enabled | quote }}
+            - name: KUBEA_READONLY_USER
+              value: {{ .Values.auth.readonlyUsername | quote }}
+            - name: KUBEA_ADMIN_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "adminPassword" "default" "KUBEA_ADMIN_PWD") }}
+                  optional: true
+            - name: KUBEA_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "adminToken" "default" "KUBEA_ADMIN_TOKEN") }}
+                  optional: true
+            - name: KUBEA_PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "pgPassword" "default" "KUBEA_PG_PASSWORD") }}
+                  optional: {{ not .Values.postgresql.enabled }}
+            - name: KUBEA_PG_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "pgDsn" "default" "KUBEA_PG_DSN") }}
+                  optional: {{ or .Values.postgresql.enabled (not (empty $pgHost)) }}
+            - name: KUBEA_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "secretKey" "default" "KUBEA_SECRET_KEY") }}
+                  optional: false
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kubea
+              readOnly: true
+            {{- if not (empty $migrationClaim) }}
+            - name: data
+              mountPath: /app/data
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "kubea.configMapName" . }}
+        {{- if not (empty $migrationClaim) }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $migrationClaim | quote }}
+            readOnly: true
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

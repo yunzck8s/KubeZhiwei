@@ -1,0 +1,36 @@
+{{- if eq .Values.mode "sentinel" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea-valkey.sentinelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-valkey.sentinelLabels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: sentinel
+      port: {{ .Values.sentinel.port }}
+      targetPort: sentinel
+      protocol: TCP
+  selector:
+    {{- include "kubea-valkey.sentinelSelectorLabels" . | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea-valkey.sentinelHeadlessName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-valkey.sentinelLabels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: sentinel
+      port: {{ .Values.sentinel.port }}
+      targetPort: sentinel
+      protocol: TCP
+  selector:
+    {{- include "kubea-valkey.sentinelSelectorLabels" . | nindent 4 }}
+{{- end }}

@@ -1,0 +1,222 @@
+{{- if eq .Values.mode "sentinel" }}
+{{- $fullname := include "kubea-valkey.fullname" . -}}
+{{- $headless := include "kubea-valkey.headlessName" . -}}
+{{- $sentinelName := include "kubea-valkey.sentinelName" . -}}
+{{- $sentinelHeadless := include "kubea-valkey.sentinelHeadlessName" . -}}
+{{- $sentinelPersistence := .Values.sentinel.persistence | default dict -}}
+{{- $sentinelPersistEnabled := ternary true $sentinelPersistence.enabled (kindIs "invalid" $sentinelPersistence.enabled) -}}
+{{- $sentinelRetain := ternary true $sentinelPersistence.retainOnUninstall (kindIs "invalid" $sentinelPersistence.retainOnUninstall) -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $sentinelName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-valkey.sentinelLabels" . | nindent 4 }}
+spec:
+  serviceName: {{ $sentinelHeadless }}
+  replicas: {{ .Values.sentinel.replicas }}
+  revisionHistoryLimit: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "kubea-valkey.sentinelSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubea-valkey.sentinelLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "kubea-valkey.imagePullSecrets" . | nindent 6 }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: sentinel
+          image: {{ include "kubea-valkey.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              CONF_FILE="/data/sentinel.conf"
+              if [ ! -s "$CONF_FILE" ]; then
+                SEED_MASTER="${VALKEY_FULLNAME}-0.${VALKEY_HEADLESS}.${POD_NAMESPACE}.svc.cluster.local"
+                i=0
+                while [ "$i" -lt 30 ]; do
+                  if getent hosts "$SEED_MASTER" >/dev/null 2>&1; then
+                    break
+                  fi
+                  sleep 2
+                  i=$((i + 1))
+                done
+                SENTINEL_FQDN="${HOSTNAME}.${SENTINEL_HEADLESS}.${POD_NAMESPACE}.svc.cluster.local"
+                TMP_CONF="${CONF_FILE}.tmp.$$"
+                cat > "$TMP_CONF" <<EOF
+              bind 0.0.0.0
+              port ${SENTINEL_PORT}
+              protected-mode no
+              dir /data
+              sentinel resolve-hostnames yes
+              sentinel announce-hostnames yes
+              sentinel announce-ip ${SENTINEL_FQDN}
+              sentinel announce-port ${SENTINEL_PORT}
+              sentinel monitor ${SENTINEL_MASTER} ${SEED_MASTER} ${VALKEY_PORT} ${SENTINEL_QUORUM}
+              sentinel down-after-milliseconds ${SENTINEL_MASTER} ${SENTINEL_DOWN_MS}
+              sentinel failover-timeout ${SENTINEL_MASTER} ${SENTINEL_FAILOVER_MS}
+              sentinel parallel-syncs ${SENTINEL_MASTER} ${SENTINEL_PARALLEL}
+              EOF
+                if [ -n "${REDISCLI_AUTH:-}" ]; then
+                  ESCAPED_AUTH=$(printf '%s' "$REDISCLI_AUTH" | sed 's/\\/\\\\/g; s/"/\\"/g')
+                  printf 'requirepass "%s"\n' "$ESCAPED_AUTH" >> "$TMP_CONF"
+                  printf 'sentinel auth-pass %s "%s"\n' "${SENTINEL_MASTER}" "$ESCAPED_AUTH" >> "$TMP_CONF"
+                  printf 'sentinel sentinel-pass "%s"\n' "$ESCAPED_AUTH" >> "$TMP_CONF"
+                fi
+                mv "$TMP_CONF" "$CONF_FILE"
+              fi
+              exec valkey-sentinel "$CONF_FILE"
+          env:
+            - name: VALKEY_FULLNAME
+              value: {{ $fullname | quote }}
+            - name: VALKEY_HEADLESS
+              value: {{ $headless | quote }}
+            - name: VALKEY_PORT
+              value: {{ .Values.service.port | quote }}
+            - name: SENTINEL_HEADLESS
+              value: {{ $sentinelHeadless | quote }}
+            - name: SENTINEL_PORT
+              value: {{ .Values.sentinel.port | quote }}
+            - name: SENTINEL_MASTER
+              value: {{ .Values.sentinel.masterName | quote }}
+            - name: SENTINEL_QUORUM
+              value: {{ .Values.sentinel.quorum | quote }}
+            - name: SENTINEL_DOWN_MS
+              value: {{ .Values.sentinel.downAfterMilliseconds | quote }}
+            - name: SENTINEL_FAILOVER_MS
+              value: {{ .Values.sentinel.failoverTimeout | quote }}
+            - name: SENTINEL_PARALLEL
+              value: {{ .Values.sentinel.parallelSyncs | quote }}
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- if .Values.auth.enabled }}
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "kubea-valkey.secretName" . }}
+                  key: {{ .Values.auth.secretKey | quote }}
+            {{- end }}
+          ports:
+            - name: sentinel
+              containerPort: {{ .Values.sentinel.port }}
+              protocol: TCP
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - valkey-cli -e -h 127.0.0.1 -p "$SENTINEL_PORT" ping | grep -q PONG
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - valkey-cli -e -h 127.0.0.1 -p "$SENTINEL_PORT" ping | grep -q PONG
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          {{- with .Values.sentinelResources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- else if and (gt (int .Values.sentinel.replicas) 1) (ne (.Values.podAntiAffinity | default "soft") "off") }}
+      affinity:
+        podAntiAffinity:
+          {{- if eq .Values.podAntiAffinity "hard" }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "kubea-valkey.sentinelSelectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "kubea-valkey.sentinelSelectorLabels" . | nindent 20 }}
+                topologyKey: kubernetes.io/hostname
+          {{- end }}
+      {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if not $sentinelPersistEnabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+  {{- if $sentinelPersistEnabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "kubea-valkey.sentinelLabels" . | nindent 10 }}
+        {{- if or $sentinelRetain $sentinelPersistence.annotations }}
+        annotations:
+          {{- if and $sentinelRetain (not (hasKey ($sentinelPersistence.annotations | default dict) "helm.sh/resource-policy")) }}
+          helm.sh/resource-policy: keep
+          {{- end }}
+          {{- with $sentinelPersistence.annotations }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml ($sentinelPersistence.accessModes | default (list "ReadWriteOnce")) | nindent 10 }}
+        {{- $sc := $sentinelPersistence.storageClass | default .Values.global.storageClass }}
+        {{- if $sc }}
+        {{- if eq "-" $sc }}
+        storageClassName: ""
+        {{- else }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $sentinelPersistence.size | default "1Gi" }}
+  {{- end }}
+{{- end }}

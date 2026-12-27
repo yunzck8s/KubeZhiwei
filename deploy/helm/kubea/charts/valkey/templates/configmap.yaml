@@ -1,0 +1,48 @@
+{{- $cfg := .Values.config | default dict -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kubea-valkey.configMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-valkey.labels" . | nindent 4 }}
+data:
+  valkey.conf: |
+    bind 0.0.0.0
+    port {{ .Values.service.port }}
+    protected-mode no
+    dir /data
+    {{- if not (kindIs "invalid" $cfg.maxmemory) }}
+      {{- $mm := printf "%v" $cfg.maxmemory }}
+      {{- if and (ne $mm "") (ne $mm "0") }}
+    maxmemory {{ $mm }}
+      {{- end }}
+    {{- end }}
+    maxmemory-policy {{ $cfg.maxmemoryPolicy | default "noeviction" }}
+    {{- $saves := $cfg.save | default list }}
+    {{- if eq (len $saves) 0 }}
+    save ""
+    {{- else }}
+      {{- range $saves }}
+    save {{ . }}
+      {{- end }}
+    {{- end }}
+    appendonly {{ $cfg.appendonly | default "yes" }}
+    appendfsync {{ $cfg.appendfsync | default "everysec" }}
+    no-appendfsync-on-rewrite {{ $cfg.noAppendfsyncOnRewrite | default "yes" }}
+    auto-aof-rewrite-percentage {{ ternary 100 $cfg.autoAofRewritePercentage (kindIs "invalid" $cfg.autoAofRewritePercentage) }}
+    auto-aof-rewrite-min-size {{ $cfg.autoAofRewriteMinSize | default "64mb" }}
+    aof-use-rdb-preamble {{ $cfg.aofUseRdbPreamble | default "yes" }}
+    activedefrag {{ $cfg.activedefrag | default "yes" }}
+    lazyfree-lazy-expire {{ $cfg.lazyfreeLazyExpire | default "yes" }}
+    lazyfree-lazy-server-del {{ $cfg.lazyfreeLazyServerDel | default "yes" }}
+    replica-lazy-flush {{ $cfg.replicaLazyFlush | default "yes" }}
+    tcp-keepalive {{ ternary 60 $cfg.tcpKeepalive (kindIs "invalid" $cfg.tcpKeepalive) }}
+    timeout {{ ternary 0 $cfg.timeout (kindIs "invalid" $cfg.timeout) }}
+    repl-backlog-size {{ $cfg.replBacklogSize | default "16mb" }}
+    client-output-buffer-limit replica {{ $cfg.clientOutputBufferLimitReplica | default "256mb 64mb 60" }}
+    slowlog-log-slower-than {{ ternary 10000 $cfg.slowlogLogSlowerThan (kindIs "invalid" $cfg.slowlogLogSlowerThan) }}
+    slowlog-max-len {{ ternary 128 $cfg.slowlogMaxLen (kindIs "invalid" $cfg.slowlogMaxLen) }}
+    {{- if $cfg.extraConf }}
+    {{- $cfg.extraConf | nindent 4 }}
+    {{- end }}

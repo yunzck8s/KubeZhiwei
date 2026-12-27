@@ -1,0 +1,19 @@
+{{- if and .Values.service.headless.enabled (ne (include "kubea.isMigrationOnly" .) "true") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea.headlessServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: api
+      port: {{ .Values.service.ports.api }}
+      targetPort: api
+      protocol: TCP
+  selector:
+    {{- include "kubea.selectorLabels" . | nindent 4 }}
+{{- end }}

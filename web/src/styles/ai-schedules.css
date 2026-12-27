@@ -1,0 +1,269 @@
+/* ==========================================================================
+   AI 定时巡检工作台与侧栏入口样式 —— Open Claude UI (CDS 2.0)
+   遵循 1-Border Rule（Surface 2 + --cds-panel-shadow，无嵌套盒边框）、
+   4 级文本色阶、整数字号与微动效铁律。
+   ========================================================================== */
+
+/* 侧栏顶部「定时任务」Antigravity 风格导航入口 */
+.ai-sidebar-nav-wrap {
+  padding: 8px 8px 2px;
+  flex: none;
+}
+
+.ai-sidebar-nav-btn {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cds-radius, 8px);
+  background: transparent;
+  color: var(--cds-text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: var(--cds-wght-medium, 500);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background-color var(--cds-dur-snap) var(--cds-ease-swift),
+    color var(--cds-dur-snap) var(--cds-ease-swift),
+    box-shadow var(--cds-dur-snap) var(--cds-ease-swift);
+}
+
+.ai-sidebar-nav-btn:hover {
+  background: var(--cds-surface-2);
+  color: var(--cds-text-primary);
+}
+
+.ai-sidebar-nav-btn[data-active="true"] {
+  background: var(--cds-surface-3);
+  box-shadow: var(--cds-pill-active-shadow);
+  color: var(--cds-text-primary);
+  font-weight: var(--cds-wght-semibold, 580);
+}
+
+.ai-sidebar-nav-icon {
+  font-size: 14px;
+  color: var(--cds-text-tertiary);
+  flex-shrink: 0;
+  transition: color var(--cds-dur-snap) var(--cds-ease-swift);
+}
+
+.ai-sidebar-nav-btn[data-active="true"] .ai-sidebar-nav-icon {
+  color: var(--cds-interact);
+}
+
+.ai-sidebar-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--df-radius-pill, 9999px);
+  font-size: 11px;
+  font-weight: var(--cds-wght-semibold, 580);
+  line-height: 1;
+  flex-shrink: 0;
+  background: var(--cds-alpha-1);
+  color: var(--cds-text-tertiary);
+}
+
+.ai-sidebar-nav-badge[data-running="true"] {
+  background: var(--cds-tint-info);
+  color: var(--cds-info);
+}
+
+/* 定时任务工作台主体 */
+.ai-sched-workbench {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--cds-surface-1);
+}
+
+.ai-sched-topbar {
+  height: 44px;
+  flex: none;
+  padding: 0 14px;
+  border-bottom: var(--cds-ring-hairline) solid var(--cds-border-subtle);
+  background: var(--cds-surface-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ai-sched-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 28px;
+}
+
+.ai-sched-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ai-sched-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ai-sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 任务卡片（Surface 2 + --cds-panel-shadow，严格遵守 1-Border Rule） */
+.ai-sched-card {
+  background: var(--cds-surface-2);
+  border-radius: var(--radius-card, 12px);
+  box-shadow: var(--cds-panel-shadow);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-sched-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-sched-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  font-size: 12px;
+  color: var(--cds-text-secondary);
+}
+
+.ai-sched-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-sched-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-md, 6px);
+  font-size: 11px;
+  font-weight: var(--cds-wght-medium, 500);
+  line-height: 1;
+  background: var(--cds-surface-3);
+  color: var(--cds-text-secondary);
+  white-space: nowrap;
+}
+
+.ai-sched-pill[data-tone="brand"] {
+  background: var(--cds-tint-brand);
+  color: var(--cds-clay);
+}
+
+.ai-sched-pill[data-tone="interact"] {
+  background: var(--cds-tint-interact);
+  color: var(--cds-interact-text);
+}
+
+.ai-sched-run-strip {
+  background: var(--cds-surface-3);
+  border-radius: var(--cds-radius, 8px);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+}
+
+.ai-sched-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.ai-sched-action-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 调度预览块 & 报告沙箱视口 */
+.ai-sched-preview-box {
+  background: var(--cds-surface-3);
+  border-radius: var(--cds-radius, 8px);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-sched-run-card {
+  background: var(--cds-surface-3);
+  border-radius: var(--cds-radius, 8px);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-sched-iframe-stage {
+  background: var(--cds-surface-0);
+  border-radius: var(--cds-radius, 8px);
+  box-shadow: var(--cds-sandbox-shadow);
+  overflow: hidden;
+}
+
+.ai-sched-warn-banner {
+  background: var(--cds-tint-warning);
+  color: var(--cds-warning);
+  border-radius: var(--cds-radius, 8px);
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .ai-sched-scroll {
+    padding: 12px 12px 24px;
+  }
+
+  .ai-sched-card {
+    padding: 14px;
+  }
+
+  .ai-sched-topbar {
+    padding: 0 10px;
+  }
+}

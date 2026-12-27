@@ -1,0 +1,141 @@
+# ------------------------------------------------------------------------------
+# KubeZhiwei 嵌入式 Valkey 9.1 子 Chart 默认配置
+# ------------------------------------------------------------------------------
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: ""
+  existingSecret: ""
+  fullnameOverride: ""
+
+nameOverride: ""
+fullnameOverride: ""
+
+# 运行模式: standalone (单实例) | sentinel (3 数据副本 + 3 Sentinel 高可用)
+mode: "standalone"
+
+image:
+  registry: ""
+  repository: "valkey/valkey"
+  tag: "9.1.4-alpine"
+  pullPolicy: "IfNotPresent"
+
+imagePullSecrets: []
+
+auth:
+  enabled: true
+  # 留空时自动复用父 Chart 管理的 <fullname>-secrets（优先使用 global.existingSecret）
+  existingSecret: ""
+  secretKey: "KUBEA_VALKEY_PASSWORD"
+
+standalone:
+  replicas: 1
+
+sentinel:
+  masterName: "mymaster"
+  dataReplicas: 3
+  replicas: 3
+  quorum: 2
+  downAfterMilliseconds: 5000
+  failoverTimeout: 10000
+  parallelSyncs: 1
+  port: 26379
+  gracefulStopSeconds: 30
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 1Gi
+    annotations: {}
+    retainOnUninstall: true
+
+service:
+  port: 6379
+  annotations: {}
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 5Gi
+  annotations: {}
+  retainOnUninstall: true
+
+config:
+  # 与下方默认 1C/1Gi 配额匹配的基线参数（75% 内存上限联动 noeviction，防止直触 OOMKill；设为 "0" 或 "" 不输出）
+  maxmemory: "768mb"
+  # 会话/流/去重键严禁静默淘汰
+  maxmemoryPolicy: "noeviction"
+  # 默认关闭周期性 RDB 快照，避免 1Gi 容器内与 AOF 重写叠加 fork CoW；如需开启可填如 ["900 1", "300 10"]
+  save: []
+  appendonly: "yes"
+  appendfsync: "everysec"
+  noAppendfsyncOnRewrite: "yes"
+  autoAofRewritePercentage: 100
+  autoAofRewriteMinSize: "64mb"
+  aofUseRdbPreamble: "yes"
+  activedefrag: "yes"
+  lazyfreeLazyExpire: "yes"
+  lazyfreeLazyServerDel: "yes"
+  replicaLazyFlush: "yes"
+  tcpKeepalive: 60
+  timeout: 0
+  replBacklogSize: "16mb"
+  clientOutputBufferLimitReplica: "256mb 64mb 60"
+  slowlogLogSlowerThan: 10000
+  slowlogMaxLen: 128
+  extraConf: ""
+
+# Sentinel 多副本反亲和策略: soft (preferred) | hard (required) | off
+podAntiAffinity: "soft"
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  fsGroup: 999
+  fsGroupChangePolicy: OnRootMismatch
+
+containerSecurityContext:
+  runAsUser: 999
+  runAsGroup: 999
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+sentinelResources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+probes:
+  liveness:
+    enabled: true
+    initialDelaySeconds: 15
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readiness:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+extraEnv: []

@@ -1,0 +1,372 @@
+{{- if .Values.rbac.create }}
+{{- $fullName := include "kubea.fullname" . }}
+{{- $saName := include "kubea.serviceAccountName" . }}
+{{- $clusterRoleName := include "kubea.clusterRoleName" . }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $clusterRoleName }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+rules:
+  # Pod 操作权限（update/patch：OOM 自动 dump 隔离 Pod；exec：终端与 jmap 抓包）
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "update", "delete", "patch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+  # Pod 驱逐权限（节点退役，尊重 PDB）
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  # ConfigMap 权限
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Service 与 services/proxy 权限（跨集群/本地 ClickHouse 与指标 HTTP 查询）
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    verbs: ["get", "create"]
+  # Endpoints 与 EndpointSlice 权限（原生 APM Service VIP -> Pod 拓扑合成）
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  # Node 与 nodes/proxy 权限（节点管理与 kubernetes-mcp-server 节点指标/日志）
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["nodes/proxy"]
+    verbs: ["get"]
+  # Namespace 完整 CRUD 权限
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  # Event 权限（含 Leader Election 事件记录）
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list", "watch", "create", "patch"]
+  # PVC / PV 权限
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "watch", "delete"]
+  # Secret 完整 CRUD 权限（控制台 Secret 管理与 Helm Release 回滚/卸载）
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # ServiceAccount 与 RBAC 权限（App Market Helm 安装/升级 common charts）
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # 工作负载权限
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "update", "patch"]
+  # HPA 权限
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Job 与 CronJob 权限
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # Ingress 与 NetworkPolicy 权限
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # PDB 与 StorageClass 权限
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch", "update"]
+  # Metrics Server 权限
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+  # PodMonitor 与 VMPodScrape：自定义资源浏览与应用市场 Chart 安装需要
+  - apiGroups: ["monitoring.coreos.com"]
+    resources: ["podmonitors"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["operator.victoriametrics.com"]
+    resources: ["vmpodscrapes"]
+    verbs: ["get", "list", "delete"]
+  # Velero 备份管理权限
+  - apiGroups: ["velero.io"]
+    resources: ["schedules", "backups", "restores", "backupstoragelocations", "downloadrequests", "deletebackuprequests"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # OOM MutatingAdmissionWebhook 自注册与调和权限
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["mutatingwebhookconfigurations"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # CRD 目录与 Schema 只读发现
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  # cert-manager 证书管理权限（Nginx 网关证书签发、手动续签与发行者发现）
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates/status"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["issuers", "clusterissuers"]
+    verbs: ["get", "list"]
+  {{- if .Values.rbac.allowWildcardCRs }}
+  # 全集群运维/应用市场 Stack 部署模式：赋予 * 动词与 nonResourceURLs 权限，防止安装 Cert-Manager / VictoriaMetrics / OTel 等 Operator ClusterRole 时触发 K8s RBAC 防提权拦截；
+  # 控制台用户级 58 项 RBAC、requires_cluster_admin 门禁、Go 后端高危资源自保护及 Sidecar 隔离权限均保持严格受控。
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+  - nonResourceURLs: ["*"]
+    verbs: ["*"]
+  {{- end }}
+  {{- with .Values.rbac.extraRules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $clusterRoleName }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $saName }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: {{ $clusterRoleName }}
+  apiGroup: rbac.authorization.k8s.io
+---
+# 本命名空间自管运行态 Secret 最小权限 Role（PulseHub 凭证 / OOM Webhook TLS / APM 数据源）
+{{- $selfSecretsRole := include "kubea.boundedName" (dict "base" $fullName "suffix" "self-secrets" "maxLen" 63) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $selfSecretsRole }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - {{ .Values.integrations.pulsehub.secretName | default "kubea-pulsehub-credential" | quote }}
+      - {{ .Values.features.oomAutoDump.webhook.tlsSecretName | default "kubea-webhook-tls" | quote }}
+      - "kubea-apm-datasources"
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $selfSecretsRole }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $saName }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ $selfSecretsRole }}
+  apiGroup: rbac.authorization.k8s.io
+---
+# 多副本 Lease 选主与事件记录权限（限定于当前 Release 命名空间）
+{{- $haLeaderRole := include "kubea.boundedName" (dict "base" $fullName "suffix" "ha-leader" "maxLen" 63) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $haLeaderRole }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $haLeaderRole }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $saName }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ $haLeaderRole }}
+  apiGroup: rbac.authorization.k8s.io
+{{- if .Values.sidecar.enabled }}
+{{- $sidecarSaName := include "kubea.sidecarServiceAccountName" . }}
+{{- $sidecarClusterRoleName := include "kubea.sidecarClusterRoleName" . }}
+{{- $sidecarRbacMode := default "none" ((.Values.sidecar.rbac | default dict).mode) }}
+{{- if ne $sidecarRbacMode "none" }}
+---
+# AI Agent Sidecar ClusterRole（none 零 RBAC 默认不渲染；readonly 纯只读；recovery 恢复写 + 排障；全模式严禁敏感凭据、RBAC、CRD、Webhook 与节点写）
+{{- /* Keep $sidecarClusterRoleName unchanged across upgrades to avoid immutable ClusterRoleBinding.roleRef errors. */}}
+{{- /* Strictly excluded in ALL modes: secrets, serviceaccounts, roles, rolebindings, clusterroles, clusterrolebindings, customresourcedefinitions, mutatingwebhookconfigurations, validatingwebhookconfigurations, and node writes. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $sidecarClusterRoleName }}
+  labels:
+    {{- include "kubea.sidecarLabels" . | nindent 4 }}
+rules:
+{{- if eq $sidecarRbacMode "readonly" }}
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - services
+      - endpoints
+      - configmaps
+      - events
+      - namespaces
+      - nodes
+      - persistentvolumeclaims
+      - persistentvolumes
+      - replicationcontrollers
+      - resourcequotas
+      - limitranges
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies", "ingressclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch"]
+{{- else }}
+  - apiGroups: [""]
+    resources:
+      - pods
+      - configmaps
+      - services
+      - persistentvolumeclaims
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources:
+      - endpoints
+      - events
+      - namespaces
+      - nodes
+      - persistentvolumes
+      - replicationcontrollers
+      - resourcequotas
+      - limitranges
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingressclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["velero.io"]
+    resources:
+      - schedules
+      - backups
+      - restores
+      - backupstoragelocations
+      - downloadrequests
+      - deletebackuprequests
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubea.sidecarClusterRoleBindingName" . }}
+  labels:
+    {{- include "kubea.sidecarLabels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sidecarSaName }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: {{ $sidecarClusterRoleName }}
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
+{{- end }}
+{{- end }}

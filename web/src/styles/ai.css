@@ -1,0 +1,524 @@
+/* ==========================================================================
+   AI 对话与诊断工作台样式 —— Open Claude UI (CDS 2.0)
+   1. CSS Houdini @property + Scroll-Driven 28px 7 档感知幂律滚动渐隐遮罩 (.cds-scroll-mask-y)
+   2. 卡片物理抬升 (.kpi-lift)
+   3. AI 诊断工作台栅格与触屏无悬停交互守卫
+   ========================================================================== */
+
+@property --cds-scroll-fade-size {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 28px;
+}
+@property --cds-scroll-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --cds-scroll-fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 28px;
+}
+@property --cds-scroll-fade-top-raw {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --cds-scroll-fade-bottom-raw {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 28px;
+}
+@property --cds-scroll-fade-y-active {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
+/* KPI 卡 hover 提升：外层上移 + 内层切换至 surface-3 与 hover 倒角阴影 */
+.kpi-lift {
+  transition: transform var(--cds-dur-base) var(--cds-ease-swift);
+}
+.kpi-lift > div {
+  transition:
+    background-color var(--cds-dur-base) var(--cds-ease-swift),
+    box-shadow var(--cds-dur-base) var(--cds-ease-swift);
+}
+.kpi-lift:hover {
+  transform: translateY(-1px);
+}
+:is([data-mode="dark"], .dark) .kpi-lift:hover > div { background: var(--cds-surface-3) !important; }
+.kpi-lift:hover > div {
+  box-shadow: var(--cds-card-hover-shadow, var(--cds-panel-shadow-hover)) !important; /* taste-skill-ignore: DESIGN.md §1.5 CdsKpiCard hover lift */
+}
+
+/* 7 档渐隐非线性 Alpha 滚动遮罩（贴合 y ≈ x^1.5 感知幂律模型，消除切线断层） */
+.cds-scroll-mask-y {
+  --cds-scroll-fade-size: 28px;
+  --cds-scroll-fade-top: 20px;
+  --cds-scroll-fade-bottom: 24px;
+  -webkit-mask-image: linear-gradient( /* taste-skill-ignore: DESIGN.md §1.5 alpha mask */
+    to bottom,
+    transparent,
+    #0000000d calc(var(--cds-scroll-fade-top) * 0.15),
+    #00000026 calc(var(--cds-scroll-fade-top) * 0.3),
+    #0000004d calc(var(--cds-scroll-fade-top) * 0.45),
+    #00000080 calc(var(--cds-scroll-fade-top) * 0.6),
+    #000000b3 calc(var(--cds-scroll-fade-top) * 0.75),
+    #000000d9 calc(var(--cds-scroll-fade-top) * 0.87),
+    #000 var(--cds-scroll-fade-top),
+    #000 calc(100% - var(--cds-scroll-fade-bottom)),
+    #000000d9 calc(100% - var(--cds-scroll-fade-bottom) * 0.87),
+    #000000b3 calc(100% - var(--cds-scroll-fade-bottom) * 0.75),
+    #00000080 calc(100% - var(--cds-scroll-fade-bottom) * 0.6),
+    #0000004d calc(100% - var(--cds-scroll-fade-bottom) * 0.45),
+    #00000026 calc(100% - var(--cds-scroll-fade-bottom) * 0.3),
+    #0000000d calc(100% - var(--cds-scroll-fade-bottom) * 0.15),
+    transparent
+  );
+  mask-image: linear-gradient( /* taste-skill-ignore: DESIGN.md §1.5 alpha mask */
+    to bottom,
+    transparent,
+    #0000000d calc(var(--cds-scroll-fade-top) * 0.15),
+    #00000026 calc(var(--cds-scroll-fade-top) * 0.3),
+    #0000004d calc(var(--cds-scroll-fade-top) * 0.45),
+    #00000080 calc(var(--cds-scroll-fade-top) * 0.6),
+    #000000b3 calc(var(--cds-scroll-fade-top) * 0.75),
+    #000000d9 calc(var(--cds-scroll-fade-top) * 0.87),
+    #000 var(--cds-scroll-fade-top),
+    #000 calc(100% - var(--cds-scroll-fade-bottom)),
+    #000000d9 calc(100% - var(--cds-scroll-fade-bottom) * 0.87),
+    #000000b3 calc(100% - var(--cds-scroll-fade-bottom) * 0.75),
+    #00000080 calc(100% - var(--cds-scroll-fade-bottom) * 0.6),
+    #0000004d calc(100% - var(--cds-scroll-fade-bottom) * 0.45),
+    #00000026 calc(100% - var(--cds-scroll-fade-bottom) * 0.3),
+    #0000000d calc(100% - var(--cds-scroll-fade-bottom) * 0.15),
+    transparent
+  );
+}
+
+@keyframes cds-scroll-fade-top-sensor {
+  from {
+    --cds-scroll-fade-top-raw: 0px;
+  }
+  to {
+    --cds-scroll-fade-top-raw: var(--cds-scroll-fade-size);
+  }
+}
+
+@keyframes cds-scroll-fade-bottom-sensor {
+  from {
+    --cds-scroll-fade-bottom-raw: var(--cds-scroll-fade-size);
+  }
+  to {
+    --cds-scroll-fade-bottom-raw: 0px;
+  }
+}
+
+@keyframes cds-scroll-fade-y-detect {
+  from,
+  to {
+    --cds-scroll-fade-y-active: 1;
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .cds-scroll-mask-y {
+    --cds-scroll-fade-y-active: 0;
+    --cds-scroll-fade-top: calc(var(--cds-scroll-fade-top-raw) * var(--cds-scroll-fade-y-active));
+    --cds-scroll-fade-bottom: calc(var(--cds-scroll-fade-bottom-raw) * var(--cds-scroll-fade-y-active));
+    animation-name: cds-scroll-fade-top-sensor, cds-scroll-fade-bottom-sensor, cds-scroll-fade-y-detect;
+    animation-timeline: scroll(self), scroll(self), scroll(self);
+    animation-range:
+      0px var(--cds-scroll-fade-size),
+      calc(100% - var(--cds-scroll-fade-size)) 100%,
+      0% 100%;
+    animation-fill-mode: both;
+    animation-timing-function: linear;
+  }
+}
+
+@media (max-width: 639px) {
+  .ai-hide-mobile {
+    display: none !important;
+  }
+}
+
+/* 与 isCompactViewport（innerWidth < 1024）同一阈值。媒体查询在本帧把桌面栏移出布局，
+   不必等 resize 状态机提交。行内 display:flex 需要 !important。role=dialog 的窄屏抽屉不在此列。 */
+@media (max-width: 1023px) {
+  [data-cds="AiSessionSidebar"]:not([role="dialog"]),
+  [data-cds="AiInspectorRail"],
+  [data-cds="AiWorkspaceRoot"] [data-cds="SplitInspector"]:not([role="dialog"]) {
+    display: none !important;
+  }
+}
+
+/* 触屏设备无 hover 能力时常显行内操作栏，确保手机/平板可复制、重发、固定与删除 */
+.ai-hover-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--cds-dur-snap) var(--cds-ease-swift);
+}
+.ai-hover-host:hover .ai-hover-actions,
+.ai-hover-host:focus-within .ai-hover-actions,
+.ai-hover-actions[data-visible="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none), (max-width: 1023px) {
+  .ai-hover-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 左侧会话列表行：悬浮操作条绝对定位 + 同色阶渐变羽化遮罩，零死区释放 100% 标题宽度 */
+.ai-session-row {
+  --ai-row-bg: var(--cds-surface-0);
+  background: transparent;
+}
+.ai-session-row:hover {
+  --ai-row-bg: var(--cds-surface-2);
+  background: var(--cds-surface-2);
+}
+.ai-session-row[data-active="true"] {
+  --ai-row-bg: var(--cds-surface-3);
+  background: var(--cds-surface-3);
+}
+.ai-session-age {
+  transition: opacity var(--cds-dur-snap) var(--cds-ease-swift);
+}
+.ai-session-actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 2px 2px 18px;
+  border-radius: 6px;
+  background: linear-gradient(to right, transparent, var(--ai-row-bg) 16px); /* taste-skill-ignore: row action feather fade */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--cds-dur-snap) var(--cds-ease-swift);
+}
+.ai-session-row:hover .ai-session-actions,
+.ai-session-row:focus-within .ai-session-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ai-session-row:hover .ai-session-age,
+.ai-session-row:focus-within .ai-session-age {
+  opacity: 0;
+}
+@media (hover: none), (max-width: 1023px) {
+  .ai-session-row[data-active="true"] .ai-session-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .ai-session-row[data-active="true"] .ai-session-age {
+    opacity: 0;
+  }
+}
+.ai-session-action-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cds-text-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0;
+  transition:
+    color var(--cds-dur-snap) ease,
+    background var(--cds-dur-snap) ease;
+}
+.ai-session-action-btn:hover {
+  background: var(--cds-fill-ghost-hover);
+  color: var(--cds-text-primary);
+}
+.ai-session-action-btn[data-danger="true"]:hover {
+  background: var(--cds-tint-error);
+  color: var(--cds-error);
+}
+
+/* ==========================================================================
+   4. 动态品牌标志与流式输出加载器 (BrandAnimatedLogo · Hero & Loader)
+   遵循 DESIGN.md §1.5 合成器动画铁律：仅操作 transform 与 opacity
+   ========================================================================== */
+
+.brand-motion-root {
+  --brand-gleam: var(--cds-orange-250);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+[data-mode="dark"] .brand-motion-root {
+  --brand-gleam: var(--cds-orange-100);
+}
+
+.brand-hero-stage {
+  padding: 10px 18px;
+  cursor: default;
+  transition: transform var(--cds-dur-base) var(--cds-ease-swift);
+}
+
+.brand-hero-stage:hover {
+  transform: translateY(-1.5px);
+}
+
+.brand-hero-aura {
+  position: absolute;
+  inset: -8px -22px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient( /* taste-skill-ignore: ambient brand terracotta aura */
+    ellipse at 52% 46%,
+    color-mix(in srgb, var(--cds-clay) 24%, transparent) 0%,
+    color-mix(in srgb, var(--cds-clay) 8%, transparent) 48%,
+    transparent 74%
+  );
+  animation: brand-aura-breathe 3.6s ease-in-out infinite;
+}
+
+.brand-loader-stage {
+  padding: 2px 0;
+  flex-shrink: 0;
+}
+
+.brand-hero-letter,
+.brand-loader-letter {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+}
+
+.brand-hero-orb,
+.brand-hero-orb-ring,
+.brand-loader-orb,
+.brand-loader-orb-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+/* 空态主标志：3.6s 周期序列微澜 + 暖高光掠影 + Y 顶智慧圆珠悬浮脉冲 */
+.brand-hero-letter {
+  animation: brand-hero-letter-wave 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation-delay: calc(var(--brand-idx, 0) * 105ms);
+}
+
+.brand-hero-gleam {
+  opacity: 0;
+  animation: brand-hero-gleam-sweep 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation-delay: calc(var(--brand-idx, 0) * 105ms);
+}
+
+.brand-hero-orb {
+  animation: brand-hero-orb-float 3.2s ease-in-out infinite;
+}
+
+.brand-hero-orb-gleam {
+  opacity: 0;
+  animation: brand-hero-orb-gleam 3.2s ease-in-out infinite;
+}
+
+.brand-hero-orb-ring {
+  opacity: 0;
+  animation: brand-hero-orb-ripple 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* 对话流式输出加载器：2.4s 柔和呼吸式波浪，正弦缓动、低幅位移 */
+.brand-loader-letter {
+  animation: brand-loader-letter-wave 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: calc(var(--brand-idx, 0) * 140ms);
+}
+
+.brand-loader-gleam {
+  opacity: 0;
+  animation: brand-loader-gleam-sweep 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: calc(var(--brand-idx, 0) * 140ms);
+}
+
+.brand-loader-orb {
+  animation: brand-loader-orb-bounce 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: 420ms;
+}
+
+.brand-loader-orb-gleam {
+  opacity: 0;
+  animation: brand-loader-gleam-sweep 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation-delay: 420ms;
+}
+
+.brand-loader-orb-ring {
+  opacity: 0;
+  animation: brand-loader-orb-ripple 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation-delay: 420ms;
+}
+
+@keyframes brand-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes brand-hero-letter-wave {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  22% {
+    transform: translateY(-9px) scale(1.012);
+  }
+}
+
+@keyframes brand-hero-gleam-sweep {
+  0%,
+  50%,
+  100% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.78;
+  }
+}
+
+@keyframes brand-hero-orb-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-22px) scale(1.08);
+  }
+}
+
+@keyframes brand-hero-orb-gleam {
+  0%,
+  100% {
+    opacity: 0.08;
+  }
+  50% {
+    opacity: 0.76;
+  }
+}
+
+@keyframes brand-hero-orb-ripple {
+  0%,
+  24% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.82);
+  }
+  38% {
+    opacity: 0.52;
+    transform: translateY(-16px) scale(1);
+  }
+  78%,
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(2.35);
+  }
+}
+
+@keyframes brand-loader-letter-wave {
+  0%,
+  70%,
+  100% {
+    opacity: 0.55;
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-12px) scale(1.015);
+  }
+}
+
+@keyframes brand-loader-gleam-sweep {
+  0%,
+  70%,
+  100% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes brand-loader-orb-bounce {
+  0%,
+  70%,
+  100% {
+    opacity: 0.6;
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-18px) scale(1.06);
+  }
+}
+
+@keyframes brand-loader-orb-ripple {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.9);
+  }
+  36% {
+    opacity: 0.32;
+    transform: translateY(-16px) scale(1.05);
+  }
+  85%,
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi-lift:hover,
+  .brand-hero-stage:hover {
+    transform: none;
+  }
+  .brand-hero-aura,
+  .brand-hero-letter,
+  .brand-hero-gleam,
+  .brand-hero-orb,
+  .brand-hero-orb-gleam,
+  .brand-hero-orb-ring,
+  .brand-loader-letter,
+  .brand-loader-gleam,
+  .brand-loader-orb,
+  .brand-loader-orb-gleam,
+  .brand-loader-orb-ring {
+    animation: none !important;
+  }
+}
+
+/* Overview AiSection clickable triage rows (no nested border) */
+.ai-triage-row {
+  background: transparent;
+  transition: background-color var(--cds-dur-snap) var(--cds-ease-swift);
+}
+
+.ai-triage-row:hover,
+.ai-triage-row:focus-visible {
+  background: var(--cds-surface-3);
+}

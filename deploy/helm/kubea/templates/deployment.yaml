@@ -1,0 +1,366 @@
+{{- if ne (include "kubea.isMigrationOnly" .) "true" }}
+{{- include "kubea.validateConfig" . -}}
+{{- $fullName := include "kubea.fullname" . -}}
+{{- $svcName := include "kubea.serviceName" . -}}
+{{- $secretName := include "kubea.secretName" . -}}
+{{- $effectiveExistingSecret := include "kubea.effectiveExistingSecret" . -}}
+{{- $chartManagedSecret := and .Values.secrets.create (empty $effectiveExistingSecret) -}}
+{{- $strategyType := include "kubea.updateStrategyType" . -}}
+{{- $serverMountsPvc := eq (include "kubea.serverMountsPvc" .) "true" -}}
+{{- $sidecarStorageMode := .Values.ha.sidecarStorageMode | default (ternary "remote" "local" .Values.ha.enabled) -}}
+{{- $waitTargets := include "kubea.waitForDepsTargets" . -}}
+{{- $mountHostEtcHosts := ternary false .Values.server.mountHostEtcHosts (kindIs "invalid" .Values.server.mountHostEtcHosts) -}}
+{{- $marketBucket := ((.Values.integrations.market | default dict).bucketName) | default "kubea-app-market" -}}
+{{- $serverMarket := .Values.server.market | default dict -}}
+{{- $marketImageRetentionDays := ternary 7 $serverMarket.imageRetentionDays (kindIs "invalid" $serverMarket.imageRetentionDays) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: {{ $strategyType }}
+    {{- if eq $strategyType "RollingUpdate" }}
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "kubea.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if $chartManagedSecret }}
+        checksum/secret: {{ include "kubea.secretInputsChecksum" . }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "kubea.labels" . | nindent 8 }}
+        app.kubernetes.io/component: server
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "kubea.serviceAccountName" . }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $waitTargets }}
+      initContainers:
+        - name: wait-for-deps
+          image: {{ include "kubea.image" (dict "global" .Values.global "image" .Values.server.image "defaultTag" .Chart.AppVersion) }}
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              for target in {{ $waitTargets }}; do
+                host="${target%%:*}"
+                port="${target##*:}"
+                echo "Waiting for dependency ${host}:${port}..."
+                until nc -z -w 2 "$host" "$port"; do
+                  sleep 2
+                done
+              done
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      {{- end }}
+      containers:
+        - name: kubea
+          image: {{ include "kubea.image" (dict "global" .Values.global "image" .Values.server.image "defaultTag" .Chart.AppVersion) }}
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          args:
+            - "-config"
+            - "/etc/kubea/config.yaml"
+          ports:
+            - name: api
+              containerPort: {{ .Values.service.ports.api }}
+              protocol: TCP
+            - name: webhook
+              containerPort: {{ .Values.service.ports.webhook }}
+              protocol: TCP
+            - name: admission
+              containerPort: {{ .Values.service.ports.admission }}
+              protocol: TCP
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: KUBEA_SERVICE_NAME
+              value: {{ $svcName | quote }}
+            - name: KUBEA_LISTEN_ADDR
+              value: {{ printf "0.0.0.0:%v" .Values.service.ports.api | quote }}
+            - name: KUBEA_WEBHOOK_PORT
+              value: {{ printf "0.0.0.0:%v" .Values.service.ports.webhook | quote }}
+            - name: KUBEA_OOM_ADMISSION_ADDR
+              value: {{ printf "0.0.0.0:%v" .Values.service.ports.admission | quote }}
+            - name: KUBEA_IN_CLUSTER
+              value: {{ .Values.server.inCluster | quote }}
+            - name: KUBEA_CLUSTER_NAME
+              value: {{ .Values.clusterName | quote }}
+            - name: KUBEA_HA_ENABLED
+              value: {{ .Values.ha.enabled | quote }}
+            - name: KUBEA_HA_LEASE_NAME
+              value: {{ .Values.ha.leaseName | default "kubea-leader" | quote }}
+            - name: KUBEA_HA_STARTUP_TEST_NOTIFY
+              value: {{ .Values.ha.startupTestNotify | quote }}
+            - name: KUBEA_SIDECAR_STORAGE_MODE
+              value: {{ $sidecarStorageMode | quote }}
+            - name: KUBEA_LEGACY_IMPORT_MODE
+              value: {{ .Values.ha.legacyImportMode | default "auto" | quote }}
+            - name: KUBEA_VERSION
+              value: {{ .Values.server.image.tag | default .Chart.AppVersion | quote }}
+            - name: KUBEA_APP_NAMESPACE
+              value: {{ .Values.server.appNamespace | default "default" | quote }}
+            - name: KUBEA_VELERO_NAMESPACE
+              value: {{ .Values.server.veleroNamespace | quote }}
+            - name: KUBEA_RETIRE_KEEP_NAMESPACES
+              value: {{ .Values.server.retireKeepNamespaces | quote }}
+            - name: KUBEA_READONLY_USER
+              value: {{ .Values.auth.readonlyUsername | quote }}
+            - name: KUBEA_AGENT_ENABLED
+              value: {{ .Values.sidecar.enabled | quote }}
+            {{- if .Values.sidecar.enabled }}
+            - name: KUBEA_AGENT_SIDECAR_URL
+              value: {{ include "kubea.sidecarUrl" . | quote }}
+            {{- $llmRouterBaseUrl := .Values.sidecar.llmRouterBaseUrl | default "" | trim | trimSuffix "/" }}
+            {{- if $llmRouterBaseUrl }}
+            - name: KUBEA_AGENT_LLM_ROUTER_BASE_URL
+              value: {{ $llmRouterBaseUrl | quote }}
+            {{- else if gt (int .Values.replicaCount) 1 }}
+            - name: KUBEA_AGENT_LLM_ROUTER_BASE_URL
+              value: {{ printf "http://%s:%v" $svcName .Values.service.ports.api | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.integrations.metrics.vmSelectEndpoint }}
+            - name: VMSELECT_ENDPOINT
+              value: {{ .Values.integrations.metrics.vmSelectEndpoint | quote }}
+            {{- end }}
+            {{- if .Values.integrations.metrics.vmSelectTenant }}
+            - name: VMSELECT_TENANT
+              value: {{ .Values.integrations.metrics.vmSelectTenant | quote }}
+            {{- end }}
+            {{- if $mountHostEtcHosts }}
+            - name: KUBEA_HOST_ETC_HOSTS_PATH
+              value: "/etc/kubea-host-hosts"
+            {{- end }}
+            - name: KUBEA_MARKET_S3_BUCKET
+              value: {{ $marketBucket | quote }}
+            - name: KUBEA_MARKET_IMAGE_RETENTION_DAYS
+              value: {{ $marketImageRetentionDays | quote }}
+            {{- $secretRefs := list
+              (dict "env" "KUBEA_ADMIN_PWD" "logical" "adminPassword")
+              (dict "env" "KUBEA_ADMIN_TOKEN" "logical" "adminToken")
+              (dict "env" "KUBEA_READONLY_PWD" "logical" "readonlyPassword")
+              (dict "env" "KUBEA_SECRET_KEY" "logical" "secretKey")
+              (dict "env" "KUBEA_BREAKGLASS_TOKEN" "logical" "breakglassToken")
+              (dict "env" "KUBEA_PG_PASSWORD" "logical" "pgPassword")
+              (dict "env" "KUBEA_PG_DSN" "logical" "pgDsn")
+              (dict "env" "KUBEA_VALKEY_ADDRS" "logical" "valkeyAddrs")
+              (dict "env" "KUBEA_VALKEY_USERNAME" "logical" "valkeyUsername")
+              (dict "env" "KUBEA_VALKEY_PASSWORD" "logical" "valkeyPassword")
+              (dict "env" "KUBEA_VALKEY_SENTINEL_USERNAME" "logical" "valkeySentinelUsername")
+              (dict "env" "KUBEA_VALKEY_SENTINEL_PASSWORD" "logical" "valkeySentinelPassword")
+              (dict "env" "KUBEA_REDIS_ADDRS" "logical" "redisAddrs")
+              (dict "env" "KUBEA_REDIS_USERNAME" "logical" "redisUsername")
+              (dict "env" "KUBEA_REDIS_PASSWORD" "logical" "redisPassword")
+              (dict "env" "KUBEA_AGENT_SIDECAR_TOKEN" "logical" "sidecarToken")
+              (dict "env" "KUBEA_AGENT_MCP_TOKEN" "logical" "mcpToken")
+              (dict "env" "CLICKHOUSE_PASSWORD" "logical" "clickhousePassword")
+              (dict "env" "KUBEA_S3_ACCESS_KEY" "logical" "s3AccessKey")
+              (dict "env" "KUBEA_S3_SECRET_KEY" "logical" "s3SecretKey")
+              (dict "env" "MINIO_ACCESS_KEY" "logical" "minioAccessKey")
+              (dict "env" "MINIO_SECRET_KEY" "logical" "minioSecretKey")
+              (dict "env" "WECHAT_WEBHOOK_URL" "logical" "wechatWebhookUrl")
+              (dict "env" "DINGTALK_WEBHOOK_URL" "logical" "dingtalkWebhookUrl")
+              (dict "env" "FEISHU_WEBHOOK_URL" "logical" "feishuWebhookUrl")
+              (dict "env" "CLOUD_WEBHOOK_URL" "logical" "cloudWebhookUrl")
+              (dict "env" "KUBEA_PULSEHUB_ENROLLMENT_KEY" "logical" "pulsehubEnrollmentKey")
+              (dict "env" "VLOG_AUTH_TOKEN" "logical" "vlogAuthToken")
+              (dict "env" "GRAFANA_PASSWORD" "logical" "grafanaPassword")
+              (dict "env" "GRAFANA_API_TOKEN" "logical" "grafanaApiToken")
+              (dict "env" "APM_CLICKHOUSE_PASSWORD" "logical" "apmClickhousePassword")
+              (dict "env" "APM_COLLECTOR_TOKEN" "logical" "apmCollectorToken")
+            -}}
+            {{- range $ref := $secretRefs }}
+            {{- $requireSecretKey := and $.Values.ha.enabled (eq $ref.env "KUBEA_SECRET_KEY") }}
+            {{- $requirePgPwd := and $.Values.postgresql.enabled (eq $ref.env "KUBEA_PG_PASSWORD") }}
+            {{- $requireValkeyPwd := and $.Values.valkey.enabled ($.Values.valkey.auth.enabled | default false) (eq $ref.env "KUBEA_VALKEY_PASSWORD") }}
+            {{- $requireS3 := and $.Values.rustfs.enabled (or (eq $ref.env "KUBEA_S3_ACCESS_KEY") (eq $ref.env "KUBEA_S3_SECRET_KEY")) }}
+            {{- $requireSidecarToken := and $.Values.sidecar.enabled (or (eq $ref.env "KUBEA_AGENT_SIDECAR_TOKEN") (eq $ref.env "KUBEA_AGENT_MCP_TOKEN")) }}
+            - name: {{ $ref.env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" $.Values "key" $ref.logical "default" $ref.env) }}
+                  optional: {{ ternary false true (or $requireSecretKey $requirePgPwd $requireValkeyPwd $requireS3 $requireSidecarToken) }}
+            {{- end }}
+            {{- with .Values.server.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.server.extraEnvFromSecrets }}
+          envFrom:
+            {{- range . }}
+            - secretRef:
+                name: {{ . | quote }}
+            {{- end }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kubea
+              readOnly: true
+            {{- if not .Values.ha.enabled }}
+            - name: data
+              mountPath: /app/data
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+            - name: events
+              mountPath: /deployment/deploy/events
+            {{- if $mountHostEtcHosts }}
+            - name: host-etc-hosts
+              mountPath: /etc/kubea-host-hosts
+              readOnly: true
+            {{- end }}
+            {{- with .Values.server.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if .Values.server.probes.startup.enabled }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.server.probes.startup.path | default "/healthz" }}
+              port: api
+            initialDelaySeconds: {{ .Values.server.probes.startup.initialDelaySeconds }}
+            periodSeconds: {{ .Values.server.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.server.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.server.probes.startup.failureThreshold }}
+          {{- end }}
+          {{- if .Values.server.probes.liveness.enabled }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.server.probes.liveness.path | default "/healthz" }}
+              port: api
+            initialDelaySeconds: {{ .Values.server.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.server.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.server.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.server.probes.liveness.failureThreshold }}
+          {{- end }}
+          {{- if .Values.server.probes.readiness.enabled }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.server.probes.readiness.path | default "/readyz" }}
+              port: api
+            initialDelaySeconds: {{ .Values.server.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.server.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.server.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.server.probes.readiness.failureThreshold }}
+          {{- end }}
+          {{- if gt (int (.Values.server.preStopSleepSeconds | default 0)) 0 }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", {{ printf "sleep %d" (int .Values.server.preStopSleepSeconds) | quote }}]
+          {{- end }}
+          {{- with .Values.server.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "kubea.configMapName" . }}
+        {{- if not .Values.ha.enabled }}
+        - name: data
+          {{- if $serverMountsPvc }}
+          persistentVolumeClaim:
+            claimName: {{ include "kubea.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.server.tmpVolume.sizeLimit | quote }}
+        - name: events
+          emptyDir: {}
+        {{- if $mountHostEtcHosts }}
+        - name: host-etc-hosts
+          hostPath:
+            path: /etc/hosts
+            type: File
+        {{- end }}
+        {{- with .Values.server.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.server.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.affinity }}
+      affinity:
+        {{- toYaml .Values.affinity | nindent 8 }}
+      {{- else if and (ne (.Values.server.podAntiAffinity | default "soft") "off") (gt (int .Values.replicaCount) 1) }}
+      affinity:
+        podAntiAffinity:
+          {{- if eq .Values.server.podAntiAffinity "hard" }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "kubea.selectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "kubea.selectorLabels" . | nindent 20 }}
+                topologyKey: kubernetes.io/hostname
+          {{- end }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

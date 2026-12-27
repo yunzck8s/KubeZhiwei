@@ -1,0 +1,215 @@
+{{- if and .Values.sidecar.enabled (ne (include "kubea.isMigrationOnly" .) "true") }}
+{{- include "kubea.validateConfig" . -}}
+{{- $sidecarName := include "kubea.sidecarFullname" . -}}
+{{- $svcName := include "kubea.serviceName" . -}}
+{{- $secretName := include "kubea.secretName" . -}}
+{{- $strategyType := include "kubea.sidecarUpdateStrategyType" . -}}
+{{- $sidecarHaEnabled := eq (include "kubea.sidecarHaEnabled" .) "true" -}}
+{{- if $sidecarHaEnabled -}}
+  {{- $claimName := include "kubea.sidecarPvcName" . -}}
+  {{- $claim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claimName -}}
+  {{- if and $claim (not (has "ReadWriteMany" $claim.spec.accessModes)) -}}
+    {{- fail (printf "sidecar.ha.enabled=true requires ReadWriteMany on existing PVC %s" $claimName) -}}
+  {{- end -}}
+{{- end -}}
+{{- $sidecarAutoscaling := .Values.sidecar.autoscaling | default dict -}}
+{{- $sidecarAutoscalingEnabled := ternary false $sidecarAutoscaling.enabled (kindIs "invalid" $sidecarAutoscaling.enabled) -}}
+{{- $sidecarReplicaCount := int (ternary 1 .Values.sidecar.replicaCount (kindIs "invalid" .Values.sidecar.replicaCount)) -}}
+{{- $sidecarMountsPvc := eq (include "kubea.sidecarMountsPvc" .) "true" -}}
+{{- $drainSleepSeconds := int (ternary 5 .Values.sidecar.drainSleepSeconds (kindIs "invalid" .Values.sidecar.drainSleepSeconds)) -}}
+{{- $sidecarAntiAffinity := .Values.sidecar.podAntiAffinity | default "preferred" -}}
+{{- $effectiveExistingSecret := include "kubea.effectiveExistingSecret" . -}}
+{{- $chartManagedSecret := and .Values.secrets.create (empty $effectiveExistingSecret) -}}
+{{- $sidecarRbacMode := default "none" ((.Values.sidecar.rbac | default dict).mode) -}}
+{{- $sidecarK8sMcpEnabled := ternary false .Values.sidecar.settings.k8sMcpEnabled (kindIs "invalid" .Values.sidecar.settings.k8sMcpEnabled) -}}
+{{- if eq $sidecarRbacMode "none" -}}
+  {{- $sidecarK8sMcpEnabled = false -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $sidecarName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.sidecarLabels" . | nindent 4 }}
+spec:
+  {{- if not $sidecarHaEnabled }}
+  replicas: 1
+  {{- else if not $sidecarAutoscalingEnabled }}
+  replicas: {{ $sidecarReplicaCount }}
+  {{- end }}
+  strategy:
+    type: {{ $strategyType }}
+    {{- if eq $strategyType "RollingUpdate" }}
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "kubea.sidecarSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if or $chartManagedSecret .Values.podAnnotations }}
+      annotations:
+        {{- if $chartManagedSecret }}
+        checksum/secret: {{ include "kubea.secretInputsChecksum" . }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      labels:
+        {{- include "kubea.sidecarLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "kubea.sidecarServiceAccountName" . }}
+      {{- if eq $sidecarRbacMode "none" }}
+      automountServiceAccountToken: false
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agent-sidecar
+          image: {{ include "kubea.image" (dict "global" .Values.global "image" .Values.sidecar.image "defaultTag" .Chart.AppVersion) }}
+          imagePullPolicy: {{ .Values.sidecar.image.pullPolicy }}
+          ports:
+            - name: sidecar
+              containerPort: {{ .Values.sidecar.port }}
+              protocol: TCP
+          env:
+            - name: PORT
+              value: {{ .Values.sidecar.port | int64 | quote }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: SIDECAR_ADVERTISE_URL
+              value: {{ printf "http://$(POD_IP):%v" .Values.sidecar.port | quote }}
+            - name: SIDECAR_SESSION_STORAGE
+              value: {{ ternary "remote" "local" .Values.ha.enabled | quote }}
+            - name: CLAUDE_CONFIG_DIR
+              value: "/app/data/claude"
+            - name: WORKSPACE_BASE
+              value: "/app/data/workspaces"
+            - name: KUBEA_MCP_URL
+              value: {{ printf "http://%s:%v/api/agent/mcp" $svcName .Values.service.ports.api | quote }}
+            - name: KUBEA_BFF_URL
+              value: {{ printf "http://%s:%v" $svcName .Values.service.ports.api | quote }}
+            - name: SIDECAR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "sidecarToken" "default" "KUBEA_AGENT_SIDECAR_TOKEN") }}
+                  optional: false
+            - name: KUBEA_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ include "kubea.secretKey" (dict "Values" .Values "key" "mcpToken" "default" "KUBEA_AGENT_MCP_TOKEN") }}
+                  optional: false
+            - name: MAX_CONCURRENT_SESSIONS
+              value: {{ ternary 12 .Values.sidecar.settings.maxConcurrentSessions (kindIs "invalid" .Values.sidecar.settings.maxConcurrentSessions) | int64 | quote }}
+            - name: AGENT_MAX_TURNS
+              value: {{ ternary 150 .Values.sidecar.settings.maxTurns (kindIs "invalid" .Values.sidecar.settings.maxTurns) | int64 | quote }}
+            - name: SESSION_IDLE_TTL_MS
+              value: {{ ternary 1800000 .Values.sidecar.settings.sessionIdleTtlMs (kindIs "invalid" .Values.sidecar.settings.sessionIdleTtlMs) | int64 | quote }}
+            - name: STREAM_STALL_MS
+              value: {{ ternary 180000 .Values.sidecar.settings.streamStallMs (kindIs "invalid" .Values.sidecar.settings.streamStallMs) | int64 | quote }}
+            - name: TOOL_CONFIRM_TIMEOUT_MS
+              value: {{ ternary 1800000 .Values.sidecar.settings.toolConfirmTimeoutMs (kindIs "invalid" .Values.sidecar.settings.toolConfirmTimeoutMs) | int64 | quote }}
+            - name: K8S_MCP_ENABLED
+              value: {{ $sidecarK8sMcpEnabled | quote }}
+            - name: K8S_MCP_ACCESS
+              value: {{ .Values.sidecar.settings.k8sMcpAccess | quote }}
+            - name: BUILTIN_TOOLS_ACCESS
+              value: {{ .Values.sidecar.settings.builtinToolsAccess | quote }}
+            {{- with .Values.sidecar.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          {{- if .Values.sidecar.probes.liveness.enabled }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: sidecar
+            initialDelaySeconds: {{ .Values.sidecar.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.sidecar.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.sidecar.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.sidecar.probes.liveness.failureThreshold }}
+          {{- end }}
+          {{- if .Values.sidecar.probes.readiness.enabled }}
+          readinessProbe:
+            httpGet:
+              path: {{ ternary "/readyz" "/healthz" $sidecarHaEnabled }}
+              port: sidecar
+            initialDelaySeconds: {{ .Values.sidecar.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.sidecar.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.sidecar.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.sidecar.probes.readiness.failureThreshold }}
+          {{- end }}
+          {{- if and $sidecarHaEnabled (gt $drainSleepSeconds 0) }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", {{ printf "sleep %d" $drainSleepSeconds | quote }}]
+          {{- end }}
+          {{- with .Values.sidecar.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: data
+          {{- if $sidecarMountsPvc }}
+          persistentVolumeClaim:
+            claimName: {{ include "kubea.sidecarPvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and $sidecarHaEnabled (ne $sidecarAntiAffinity "none") }}
+      affinity:
+        podAntiAffinity:
+          {{- if eq $sidecarAntiAffinity "required" }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "kubea.sidecarSelectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "kubea.sidecarSelectorLabels" . | nindent 20 }}
+                topologyKey: kubernetes.io/hostname
+          {{- end }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

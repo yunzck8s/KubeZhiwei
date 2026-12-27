@@ -1,0 +1,145 @@
+version: '3.8'
+
+services:
+  kubea:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kubea-server:latest
+    container_name: kubea-server
+    restart: unless-stopped
+
+    ports:
+      - "19090:19090"   # API + Pod 终端 WebSocket(/ws)
+      - "19191:19191"   # Webhook
+
+    environment:
+      # 服务配置
+      - KUBEA_LISTEN_ADDR=0.0.0.0:19090
+      - KUBEA_WEBHOOK_PORT=0.0.0.0:19191
+
+      # 集群配置（使用文件模式）
+      - KUBEA_IN_CLUSTER=false
+      # kubeconfig 路径会自动从 /root/.kube/config 读取
+
+      # 认证配置（与 config.yaml auth 段一致；env 优先级更高）
+      - KUBEA_ADMIN_USER=${KUBEA_ADMIN_USER:-admin}
+      # 留空则启动时随机生成并打印到日志，重启后会变化；固定值请写入 .env
+      - KUBEA_ADMIN_PWD=${KUBEA_ADMIN_PWD:-}
+      # 静态访问 token（留空则启动时随机生成，重启后登录态失效）
+      - KUBEA_ADMIN_TOKEN=${KUBEA_ADMIN_TOKEN:-}
+
+      # AI agent（sidecar 地址；开关在 config.yaml agent.enabled）
+      - KUBEA_AGENT_ENABLED=${KUBEA_AGENT_ENABLED:-true}
+      - KUBEA_AGENT_SIDECAR_URL=http://sidecar:19192
+      # Go↔sidecar 共享 token + MCP 端点 token（与 sidecar 容器成对）。必填，无默认值：
+      # 在 .env 中设置，可用 openssl rand -hex 32 生成
+      - KUBEA_AGENT_SIDECAR_TOKEN=${KUBEA_AGENT_SIDECAR_TOKEN:?set KUBEA_AGENT_SIDECAR_TOKEN in .env (openssl rand -hex 32)}
+      - KUBEA_AGENT_MCP_TOKEN=${KUBEA_AGENT_MCP_TOKEN:?set KUBEA_AGENT_MCP_TOKEN in .env (openssl rand -hex 32)}
+
+      # ClickHouse 配置
+      - CLICKHOUSE_HOST=${CLICKHOUSE_HOST:-}
+      - CLICKHOUSE_PORT=${CLICKHOUSE_PORT:-9000}
+      - CLICKHOUSE_DATABASE=${CLICKHOUSE_DATABASE:-nginxlogs}
+      - CLICKHOUSE_USERNAME=${CLICKHOUSE_USERNAME:-default}
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
+
+      # MinIO 配置
+      - MINIO_ENDPOINT=${MINIO_ENDPOINT:-}
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-}
+      - MINIO_BUCKET_NAME=${MINIO_BUCKET_NAME:-heap-dumps}
+      - MINIO_USE_SSL=${MINIO_USE_SSL:-false}
+
+      # Loki 配置
+      - LOKI_ENDPOINT=${LOKI_ENDPOINT:-}
+
+      # Webhook 配置
+      - WECHAT_WEBHOOK_URL=${WECHAT_WEBHOOK_URL:-}
+
+      # 功能开关
+      - TRAFFIC_ALERT_ENABLED=${TRAFFIC_ALERT_ENABLED:-false}
+      - LOG_OOM_AUTODUMP_ENABLED=${LOG_OOM_AUTODUMP_ENABLED:-false}
+
+    volumes:
+      # 配置文件（可选，环境变量优先级更高）
+      - ./config.yaml:/app/config.yaml:ro
+
+      # Kubeconfig 文件（从宿主机挂载）
+      - ${KUBECONFIG_PATH:-~/.kube/config}:/root/.kube/config:ro
+
+      # 平台数据（providers / 会话 / 审计 / 分诊报告 / 通知渠道）
+      - kubea-data:/app/data
+
+      # OOM 事件日志持久化
+      - kubea-events:/deployment/deploy/events
+
+      # 临时文件（用于 heap dump）
+      - kubea-tmp:/tmp
+
+    # Linux 下访问宿主机服务（如本地 Ollama：fetch-models 与对话都要连）用 host.docker.internal；macOS/Windows 原生支持，此行无害
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    networks:
+      - kubea-network
+
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:19090/testapi"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # AI agent sidecar（Claude Agent SDK 运行时；仅内部通信，不对外暴露端口）
+  sidecar:
+    build:
+      context: ./agent-sidecar
+      dockerfile: Dockerfile
+    image: kubea-agent-sidecar:latest
+    container_name: kubea-agent-sidecar
+    restart: unless-stopped
+
+    environment:
+      # Go↔sidecar 共享 token（与 kubea 容器成对；覆盖请两侧用同一环境变量）
+      - SIDECAR_TOKEN=${KUBEA_AGENT_SIDECAR_TOKEN:?set KUBEA_AGENT_SIDECAR_TOKEN in .env (openssl rand -hex 32)}
+      # sidecar 回调 kubea 的 MCP 工具端点与 BFF 审计回调（compose 跨容器访问，不能用默认的 127.0.0.1）
+      - KUBEA_MCP_URL=http://kubea:19090/api/agent/mcp
+      - KUBEA_MCP_TOKEN=${KUBEA_AGENT_MCP_TOKEN:?set KUBEA_AGENT_MCP_TOKEN in .env (openssl rand -hex 32)}
+      - KUBEA_BFF_URL=http://kubea:19090
+      # Claude CLI 配置/会话转录/全局记忆目录指向共享卷（默认 ~/.claude 在容器层，重启即丢）
+      - CLAUDE_CONFIG_DIR=/app/data/claude
+
+    volumes:
+      # 与 kubea 容器共享 kubea-data：CLI 转录（claude/）+ 会话工作区（workspaces/，供 Go 文件 API 直读）
+      - kubea-data:/app/data
+
+    # 同 kubea 服务：Linux 下访问宿主机 Ollama（sidecar 跑对话直连 LLM 端点）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    networks:
+      - kubea-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+volumes:
+  kubea-data:
+    driver: local
+  kubea-events:
+    driver: local
+  kubea-tmp:
+    driver: local
+
+networks:
+  kubea-network:
+    driver: bridge

@@ -1,0 +1,754 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "KubeZhiwei Helm Chart Values",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "global": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "imageRegistry": { "type": "string" },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" }
+            },
+            "required": ["name"],
+            "additionalProperties": true
+          }
+        },
+        "storageClass": { "type": "string" },
+        "existingSecret": { "type": "string" },
+        "fullnameOverride": { "type": "string" },
+        "commonLabels": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "clusterName": { "type": "string", "minLength": 1 },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "主服务副本数；replicaCount > 1 时必须启用 ha.enabled=true（PostgreSQL + Valkey + KUBEA_SECRET_KEY）"
+    },
+    "updateStrategy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["auto", "Recreate", "RollingUpdate"]
+        }
+      }
+    },
+    "ha": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "leaseName": { "type": "string", "minLength": 1 },
+        "leaseDurationSeconds": { "type": "integer", "minimum": 1 },
+        "renewDeadlineSeconds": { "type": "integer", "minimum": 1 },
+        "retryPeriodSeconds": { "type": "integer", "minimum": 1 },
+        "startupTestNotify": { "type": "boolean" },
+        "sidecarStorageMode": {
+          "type": "string",
+          "enum": ["", "local", "remote"]
+        },
+        "legacyImportMode": {
+          "type": "string",
+          "enum": ["auto", "strict", "skip"]
+        }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "service": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "existingClaim": { "type": "string" },
+            "storageClass": { "type": "string" },
+            "size": { "type": "string", "minLength": 1 },
+            "retainOnUninstall": { "type": "boolean" }
+          }
+        },
+        "external": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "database": { "type": "string" },
+            "user": { "type": "string" },
+            "sslMode": { "type": "string", "enum": ["disable", "require", "verify-ca", "verify-full"] }
+          }
+        },
+        "pool": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "maxOpenConns": { "type": "integer", "minimum": 1 },
+            "maxIdleConns": { "type": "integer", "minimum": 0 },
+            "connMaxLifetime": { "type": "string" },
+            "connMaxIdleTime": { "type": "string" },
+            "queryTimeoutSeconds": { "type": "integer", "minimum": 1 },
+            "autoMigrate": { "type": "boolean" }
+          }
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "number", "integer", "boolean", "null"]
+          }
+        },
+        "shmVolume": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "sizeLimit": { "type": "string", "minLength": 1 }
+          }
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "valkey": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": {
+          "type": "string",
+          "enum": ["standalone", "sentinel"]
+        },
+        "podAntiAffinity": {
+          "type": "string",
+          "enum": ["soft", "hard", "off"]
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "maxmemory": { "type": ["string", "integer", "null"] },
+            "maxmemoryPolicy": { "type": "string" },
+            "save": {
+              "type": ["array", "null"],
+              "items": { "type": "string" }
+            },
+            "appendonly": { "type": "string", "enum": ["yes", "no"] },
+            "appendfsync": { "type": "string", "enum": ["always", "everysec", "no"] },
+            "noAppendfsyncOnRewrite": { "type": "string", "enum": ["yes", "no"] },
+            "autoAofRewritePercentage": { "type": "integer", "minimum": 0 },
+            "autoAofRewriteMinSize": { "type": "string" },
+            "aofUseRdbPreamble": { "type": "string", "enum": ["yes", "no"] },
+            "activedefrag": { "type": "string", "enum": ["yes", "no"] },
+            "lazyfreeLazyExpire": { "type": "string", "enum": ["yes", "no"] },
+            "lazyfreeLazyServerDel": { "type": "string", "enum": ["yes", "no"] },
+            "replicaLazyFlush": { "type": "string", "enum": ["yes", "no"] },
+            "tcpKeepalive": { "type": "integer", "minimum": 0 },
+            "timeout": { "type": "integer", "minimum": 0 },
+            "replBacklogSize": { "type": "string" },
+            "clientOutputBufferLimitReplica": { "type": "string" },
+            "slowlogLogSlowerThan": { "type": "integer", "minimum": -1 },
+            "slowlogMaxLen": { "type": "integer", "minimum": 0 },
+            "extraConf": { "type": "string" }
+          }
+        },
+        "sentinel": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "persistence": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "storageClass": { "type": "string" },
+                "size": { "type": "string", "minLength": 1 },
+                "retainOnUninstall": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "existingClaim": { "type": "string" },
+            "storageClass": { "type": "string" },
+            "size": { "type": "string", "minLength": 1 },
+            "retainOnUninstall": { "type": "boolean" }
+          }
+        },
+        "external": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "addrs": { "type": "array", "items": { "type": "string" } },
+            "mode": { "type": "string", "enum": ["auto", "standalone", "sentinel", "cluster"] },
+            "masterName": { "type": "string" },
+            "username": { "type": "string" },
+            "sentinelAuth": { "type": "boolean" },
+            "tlsEnabled": { "type": "boolean" }
+          }
+        },
+        "client": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "db": { "type": "integer", "minimum": 0 },
+            "dialTimeoutSeconds": { "type": "integer", "minimum": 1 },
+            "readTimeoutSeconds": { "type": "integer", "minimum": 1 },
+            "writeTimeoutSeconds": { "type": "integer", "minimum": 1 },
+            "poolSize": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "rustfs": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "region": { "type": "string" },
+        "console": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "apiPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "consolePort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "existingClaim": { "type": "string" },
+            "storageClass": { "type": "string" },
+            "size": { "type": "string", "minLength": 1 },
+            "retainOnUninstall": { "type": "boolean" }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "existingSecret": { "type": "string" },
+            "accessKeySecretKey": { "type": "string" },
+            "secretKeySecretKey": { "type": "string" }
+          }
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "bufferProfile": {
+              "type": "string",
+              "enum": ["GeneralPurpose", "AiTraining", "DataAnalytics", "WebWorkload", "IndustrialIoT", "SecureStorage"]
+            },
+            "allocatorReclaimEnabled": { "type": "boolean" },
+            "allocatorReclaimIntervalSecs": { "type": "integer", "minimum": 1 },
+            "allocatorReclaimIdleIntervals": { "type": "integer", "minimum": 1 },
+            "allocatorReclaimForce": { "type": "boolean" },
+            "obsEnvironment": { "type": "string" },
+            "obsLoggerLevel": {
+              "type": "string",
+              "enum": ["error", "warn", "info", "debug", "trace"]
+            }
+          }
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "sessionTtlHours": { "type": "integer", "minimum": 1 },
+        "loginMaxAttempts": { "type": "integer", "minimum": 1 },
+        "loginLockoutMinutes": { "type": "integer", "minimum": 1 },
+        "passwordMinLength": { "type": "integer", "minimum": 6 },
+        "requireFirstLoginPasswordChange": { "type": "boolean" }
+      }
+    },
+    "legacyMigration": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "migrateOnly": { "type": "boolean" },
+        "existingClaim": { "type": "string" },
+        "requireLegacyDir": { "type": "boolean" },
+        "backoffLimit": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "image": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "registry": { "type": "string" },
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string" },
+            "pullPolicy": {
+              "type": "string",
+              "enum": ["Always", "IfNotPresent", "Never"]
+            }
+          }
+        },
+        "inCluster": { "type": "boolean" },
+        "appNamespace": { "type": "string" },
+        "veleroNamespace": { "type": "string" },
+        "retireKeepNamespaces": { "type": "string" },
+        "podAntiAffinity": {
+          "type": "string",
+          "enum": ["soft", "hard", "off"]
+        },
+        "preStopSleepSeconds": { "type": "integer", "minimum": 0 },
+        "mountHostEtcHosts": { "type": "boolean" },
+        "market": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "s3Bucket": { "type": "string" },
+            "mountHostEtcHosts": { "type": "boolean" },
+            "hostEtcHostsPath": { "type": "string" },
+            "imageRetentionDays": { "type": "integer", "minimum": 0, "maximum": 3650 }
+          }
+        },
+        "hostAliases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ip", "hostnames"],
+            "additionalProperties": true,
+            "properties": {
+              "ip": { "type": "string", "minLength": 1 },
+              "hostnames": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "tmpVolume": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "sizeLimit": { "type": "string", "minLength": 1 }
+          }
+        },
+        "extraEnv": { "type": "array" },
+        "extraEnvFromSecrets": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "extraVolumes": { "type": "array" },
+        "extraVolumeMounts": { "type": "array" }
+      }
+    },
+    "sidecar": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "externalUrl": { "type": "string" },
+        "ha": {
+          "type": "object",
+          "description": "Sidecar 多副本需要启用主控 HA，并在 sidecar.persistence 显式指定已有 ReadWriteMany 卷",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Sidecar 副本数；> 1 时必须开启 sidecar.ha.enabled=true（避免 RWO PVC 多挂载死锁）"
+        },
+        "podAntiAffinity": {
+          "type": "string",
+          "enum": ["preferred", "required", "none"]
+        },
+        "autoscaling": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "minReplicas": { "type": "integer", "minimum": 1 },
+            "maxReplicas": { "type": "integer", "minimum": 1 },
+            "targetCPUUtilizationPercentage": { "type": ["integer", "null"], "minimum": 1, "maximum": 100 },
+            "targetMemoryUtilizationPercentage": { "type": ["integer", "null"], "minimum": 1, "maximum": 100 }
+          }
+        },
+        "drainSleepSeconds": { "type": "integer", "minimum": 0 },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "existingClaim": { "type": "string" },
+            "storageClass": { "type": "string" },
+            "accessModes": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string" }
+            },
+            "size": { "type": "string", "minLength": 1 },
+            "retainOnUninstall": { "type": "boolean" }
+          }
+        },
+        "updateStrategy": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["auto", "Recreate", "RollingUpdate"]
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "name": { "type": "string" },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            }
+          }
+        },
+        "serviceAccount": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "create": { "type": "boolean" },
+            "name": { "type": "string" },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            }
+          }
+        },
+        "rbac": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["none", "recovery", "readonly"]
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "registry": { "type": "string" },
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string" },
+            "pullPolicy": {
+              "type": "string",
+              "enum": ["Always", "IfNotPresent", "Never"]
+            }
+          }
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "maxConcurrentSessions": { "type": "integer", "minimum": 1 },
+            "perUserMaxConcurrent": { "type": "integer", "minimum": 1 },
+            "queueTimeoutSec": { "type": "integer", "minimum": 1 },
+            "maxTurns": { "type": "integer", "minimum": 1 },
+            "alertMaxTurns": { "type": "integer", "minimum": 1 },
+            "sessionIdleTtlMs": { "type": "integer", "minimum": 1000 },
+            "streamStallMs": { "type": "integer", "minimum": 1000 },
+            "toolConfirmTimeoutMs": { "type": "integer", "minimum": 1000 },
+            "k8sMcpEnabled": { "type": "boolean" },
+            "k8sMcpAccess": {
+              "type": "string",
+              "enum": ["readonly", "no-destructive", "full"]
+            },
+            "builtinToolsAccess": {
+              "type": "string",
+              "enum": ["full", "off"]
+            },
+            "investigateNameCooldown": { "type": "string" },
+            "investigateReportRetention": { "type": "string" },
+            "toolResultMaxBytes": { "type": "integer", "minimum": 256 }
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string" },
+        "headless": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        },
+        "ports": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "api": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "webhook": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "admission": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        }
+      }
+    },
+    "externalService": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "type": {
+          "type": "string",
+          "enum": ["NodePort", "LoadBalancer"]
+        },
+        "apiNodePort": {
+          "type": ["integer", "null"],
+          "minimum": 30000,
+          "maximum": 32767
+        },
+        "exposeWebhook": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "nodePort": {
+              "type": ["integer", "null"],
+              "minimum": 30000,
+              "maximum": 32767
+            }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "existingClaim": { "type": "string" },
+        "storageClass": { "type": "string" },
+        "accessModes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "size": { "type": "string", "minLength": 1 },
+        "retainOnUninstall": { "type": "boolean" }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "create": { "type": "boolean" },
+        "allowWildcardCRs": { "type": "boolean" },
+        "clusterRoleNameOverride": { "type": "string" },
+        "sidecarClusterRoleNameOverride": { "type": "string" },
+        "extraRules": { "type": "array" }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "adminUsername": { "type": "string", "minLength": 1 },
+        "readonlyUsername": { "type": "string", "minLength": 1 }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "create": { "type": "boolean" },
+        "existingSecret": { "type": "string" },
+        "data": { "type": "object", "additionalProperties": true },
+        "keyNames": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "integrations": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "notifiers": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "activeClients": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": ["wechat", "dingtalk", "feishu"]
+              }
+            }
+          }
+        },
+        "clickhouse": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "database": { "type": "string" },
+            "username": { "type": "string" }
+          }
+        },
+        "minio": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "endpoint": { "type": "string" },
+            "externalEndpoint": { "type": "string" },
+            "accessKey": { "type": "string" },
+            "bucketName": { "type": "string", "minLength": 1 },
+            "useSsl": { "type": "boolean" },
+            "region": { "type": "string" }
+          }
+        },
+        "market": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "bucketName": { "type": "string", "minLength": 1 }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "forceBackend": {
+              "type": "string",
+              "enum": ["", "prometheus", "vm_prometheus", "vm_vmks"]
+            }
+          }
+        },
+        "logs": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "forceBackend": {
+              "type": "string",
+              "enum": ["", "loki_standalone", "loki_cluster", "vlog_cluster"]
+            }
+          }
+        },
+        "grafana": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "forceBackend": {
+              "type": "string",
+              "enum": ["", "prom_grafana", "vm_grafana", "vmks_grafana"]
+            }
+          }
+        }
+      }
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "oomAutoDump": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "triggerMode": {
+              "type": "string",
+              "enum": ["hybrid", "hook", "log"]
+            },
+            "webhook": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "enabled": { "type": ["boolean", "null"] },
+                "tlsSecretName": { "type": "string" },
+                "webhookConfigName": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "configOverrides": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "main": { "type": "object", "additionalProperties": true },
+        "monitor": { "type": "object", "additionalProperties": true },
+        "dump": { "type": "object", "additionalProperties": true }
+      }
+    }
+  }
+}

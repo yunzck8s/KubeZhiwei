@@ -1,0 +1,109 @@
+# ------------------------------------------------------------------------------
+# KubeZhiwei 嵌入式 PostgreSQL 18 子 Chart 默认配置
+# ------------------------------------------------------------------------------
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: ""
+  existingSecret: ""
+  fullnameOverride: ""
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  registry: ""
+  repository: "postgres"
+  tag: "18-alpine"
+  pullPolicy: "IfNotPresent"
+
+imagePullSecrets: []
+
+auth:
+  username: "kubea"
+  database: "kubea"
+  # 留空时自动复用父 Chart 管理的 <fullname>-secrets（优先使用 global.existingSecret）
+  existingSecret: ""
+  secretKey: "KUBEA_PG_PASSWORD"
+
+service:
+  port: 5432
+  annotations: {}
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  annotations: {}
+  retainOnUninstall: true
+
+initdbArgs: "--encoding=UTF8 --locale-provider=builtin --locale=C.UTF-8"
+# 与下方默认 2C/2Gi/10Gi 配额匹配的基线参数；支持单键覆盖（--set postgresql.config.<k>=<v>），设为 null 或 "" 可省略该项
+config:
+  max_connections: "200"
+  shared_buffers: "512MB"
+  effective_cache_size: "1536MB"
+  work_mem: "8MB"
+  maintenance_work_mem: "128MB"
+  wal_buffers: "16MB"
+  min_wal_size: "256MB"
+  max_wal_size: "1GB"
+  checkpoint_completion_target: "0.9"
+  random_page_cost: "1.1"
+  effective_io_concurrency: "200"
+  idle_in_transaction_session_timeout: "60000"
+  log_min_duration_statement: "1000"
+  autovacuum_vacuum_scale_factor: "0.1"
+  autovacuum_analyze_scale_factor: "0.05"
+# 追加自定义 -c 参数（排在 config 之后，同名参数以后置覆盖为准）
+extraArgs: []
+
+# 内存型 /dev/shm 挂载（避免 K8s 默认 64Mi 限制导致并行查询或大共享内存操作失败）
+shmVolume:
+  enabled: true
+  sizeLimit: "256Mi"
+
+terminationGracePeriodSeconds: 60
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  fsGroup: 70
+  fsGroupChangePolicy: OnRootMismatch
+
+containerSecurityContext:
+  runAsUser: 70
+  runAsGroup: 70
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+probes:
+  liveness:
+    enabled: true
+    initialDelaySeconds: 20
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readiness:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+extraEnv: []

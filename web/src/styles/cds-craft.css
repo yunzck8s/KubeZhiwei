@@ -1,0 +1,240 @@
+/* ==========================================================================
+   CDS 4.0 Precision Atelier —— 精密质感、轻磨砂浮层、微点阵、指针微光与纯 CSS 按钮态
+   - 严禁使用 !important
+   - 所有动画与透明度均遵循 prefers-reduced-motion / prefers-reduced-transparency / [data-motion="calm"]
+   ========================================================================== */
+
+/* ---- 1. 浅色模式可点击卡片悬停保持 Surface 2 纯白底色 + 淡交互微环 ---- */
+:root:not([data-mode="dark"]) .cds-card-interactive:hover,
+:root:not([data-mode="dark"]) .kpi-lift:hover > div {
+  --cds-card-hover-shadow:
+    var(--cds-panel-shadow-hover),
+    inset 0 0 0 var(--cds-ring-hairline, 1px) color-mix(in srgb, var(--cds-interact) 32%, transparent);
+  background-color: var(--cds-surface-2);
+  box-shadow: var(--cds-card-hover-shadow);
+}
+
+/* ---- 2. 浮层半透明轻磨砂（Popover / Select / Combobox / DropdownMenu / Tooltip / Sonner v2） ---- */
+.cds-popup-glass,
+[data-sonner-toast][data-styled="true"].cds-popup-glass {
+  background: var(--cds-surface-popover-glass);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+}
+[data-sonner-toaster] {
+  z-index: var(--cds-z-toast, 900);
+}
+[data-sonner-toast][data-styled="true"].cds-popup-glass {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--cds-border-strong) 72%, transparent);
+  border-radius: var(--cds-radius);
+  box-shadow: var(--cds-shadow-popover);
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2 {
+  --toast-accent: var(--cds-interact);
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2[data-type="success"] {
+  --toast-accent: var(--cds-success);
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2[data-type="info"] {
+  --toast-accent: var(--cds-info);
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2[data-type="warning"] {
+  --toast-accent: var(--cds-warning);
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2[data-type="error"] {
+  --toast-accent: var(--cds-error);
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--toast-accent);
+  pointer-events: none;
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: 2px;
+  transform-origin: left center;
+  background: color-mix(in srgb, var(--toast-accent) 76%, transparent);
+  animation: cds-toast-countdown var(--toast-duration, 3000ms) linear forwards;
+  pointer-events: none;
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2[data-type="loading"]::after {
+  animation: none;
+  opacity: 0;
+}
+[data-sonner-toast][data-styled="true"].cds-toast-v2:hover::after,
+[data-sonner-toaster][data-expanded="true"] [data-sonner-toast][data-styled="true"].cds-toast-v2::after {
+  animation-play-state: paused;
+}
+@keyframes cds-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toast][data-styled="true"].cds-toast-v2::after {
+    animation: none;
+    opacity: 0.4;
+  }
+}
+[data-motion="calm"] [data-sonner-toast][data-styled="true"].cds-toast-v2::after {
+  animation: none;
+  opacity: 0.4;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .cds-popup-glass,
+  [data-sonner-toast][data-styled="true"].cds-popup-glass {
+    background: var(--cds-surface-popover);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .cds-popup-glass,
+  [data-sonner-toast][data-styled="true"].cds-popup-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--cds-surface-popover);
+  }
+}
+@media (prefers-contrast: more) {
+  .cds-popup-glass,
+  [data-sonner-toast][data-styled="true"].cds-popup-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--cds-surface-popover);
+    border-color: var(--cds-border-strong);
+    box-shadow: 0 0 0 1px var(--cds-border-strong), var(--cds-shadow-popover);
+  }
+}
+
+/* ---- 3. 105° 倾斜流光骨架（仅操作合成器 transform） ---- */
+.cds-skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background: var(--cds-alpha-1);
+}
+.cds-skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 20%, var(--cds-skeleton-sheen) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: cds-skeleton-sweep 2s var(--cds-ease-pulse) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cds-skeleton-shimmer::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+[data-motion="calm"] .cds-skeleton-shimmer::after {
+  animation: none;
+  opacity: 0;
+}
+
+/* ---- 4. 24px 径向淡出极细单色点阵 ---- */
+.cds-dot-grid-ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(var(--cds-dot-grid-color) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 84% 84% at 50% 42%, #000 22%, transparent 88%);
+  mask-image: radial-gradient(ellipse 84% 84% at 50% 42%, #000 22%, transparent 88%);
+}
+
+/* ---- 5. 仅限可点聚焦大卡与登录卡的极淡单色指针微光 ---- */
+.cds-kpi-spotlight {
+  position: relative;
+  overflow: hidden;
+}
+.cds-kpi-spotlight::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    280px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--cds-spotlight-color),
+    transparent 70%
+  );
+  opacity: var(--spot-opacity, 0);
+  transition: opacity var(--cds-dur-base) var(--cds-ease-swift);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cds-kpi-spotlight::after {
+    opacity: 0;
+    transition: none;
+  }
+}
+[data-motion="calm"] .cds-kpi-spotlight::after {
+  opacity: 0;
+  transition: none;
+}
+
+/* ---- 6. 按钮态已统一收敛至 components/ui/button-variants.ts（单一事实源） ---- */
+[data-cds="Button"] {
+  transition:
+    transform var(--cds-dur-slow) var(--cds-btn-spring),
+    background-color var(--cds-dur-snap) var(--cds-ease-swift),
+    color var(--cds-dur-snap) var(--cds-ease-swift),
+    box-shadow var(--cds-dur-snap) var(--cds-ease-swift),
+    opacity var(--cds-dur-snap) var(--cds-ease-swift);
+}
+[data-cds="Button"]:not(:disabled):active {
+  transform: scale(0.975);
+  transition: transform var(--cds-dur-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cds="Button"] {
+    transition: none;
+  }
+  [data-cds="Button"]:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* ---- 7. View Transitions API 主题切换圆形扩散 ---- */
+@keyframes cds-vt-reveal {
+  from {
+    clip-path: circle(0px at var(--cds-vt-x, 50%) var(--cds-vt-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--cds-vt-r, 150vmax) at var(--cds-vt-x, 50%) var(--cds-vt-y, 50%));
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: cds-vt-reveal 360ms var(--cds-ease-swift) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+:root[data-motion="calm"]::view-transition-old(root),
+:root[data-motion="calm"]::view-transition-new(root) {
+  animation: none;
+}

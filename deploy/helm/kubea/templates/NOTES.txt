@@ -1,0 +1,86 @@
+KubeZhiwei 已部署到命名空间 {{ .Release.Namespace }}（Release: {{ .Release.Name }}）。
+{{- if eq (include "kubea.isMigrationOnly" .) "true" }}
+
+[迁移专用阶段（legacyMigration.migrateOnly=true）]
+当前仅部署嵌入式中间件、Secret/ConfigMap/RBAC/ServiceAccount 与离线迁移 Job（未启动主服务/Sidecar，也未占用 NodePort）。
+1. 等待离线导入 Job 完成并核对迁移日志：
+   kubectl wait --for=condition=complete -n {{ .Release.Namespace }} job/{{ include "kubea.boundedName" (dict "base" (include "kubea.fullname" .) "suffix" "legacy-import" "maxLen" 63) }} --timeout=180s
+   kubectl logs -n {{ .Release.Namespace }} job/{{ include "kubea.boundedName" (dict "base" (include "kubea.fullname" .) "suffix" "legacy-import" "maxLen" 63) }}
+2. 对象存储搬迁与校验（切流前完成）：
+   - 若切向内置 RustFS（{{ include "kubea.rustfsEndpoint" . }}），请使用 mc mirror / rclone sync 将旧 MinIO/S3 桶中的 .hprof 与 schedule_reports/*.html 同步到新桶，并核对对象数量与抽样读取校验；
+   - 若暂沿用旧对象存储，下一阶段请附加 --set rustfs.enabled=false --set integrations.minio.endpoint=<旧S3地址>。
+3. 清理旧非 Helm Service（释放 NodePort 等冲突资源）后切流启动 HA：
+   helm upgrade --install {{ .Release.Name }} deploy/helm/kubea -n {{ .Release.Namespace }} ... --set legacyMigration.enabled=false --set legacyMigration.migrateOnly=false --set ha.legacyImportMode=strict
+{{- else }}
+
+1. 访问控制台与 API：
+{{- if .Values.ingress.enabled }}
+  Ingress 地址：
+  {{- range .Values.ingress.hosts }}
+  - http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+{{- end }}
+{{- if .Values.externalService.enabled }}
+  {{- if eq .Values.externalService.type "NodePort" }}
+  NodePort 访问（Service: {{ include "kubea.externalServiceName" . }}）：
+    export NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+    {{- if .Values.externalService.apiNodePort }}
+    echo "http://${NODE_IP}:{{ .Values.externalService.apiNodePort }}"
+    {{- else }}
+    export NODE_PORT=$(kubectl get svc -n {{ .Release.Namespace }} {{ include "kubea.externalServiceName" . }} -o jsonpath='{.spec.ports[?(@.name=="api")].nodePort}')
+    echo "http://${NODE_IP}:${NODE_PORT}"
+    {{- end }}
+  {{- else }}
+  LoadBalancer 访问（Service: {{ include "kubea.externalServiceName" . }}）：
+    kubectl get svc -n {{ .Release.Namespace }} {{ include "kubea.externalServiceName" . }} -w
+  {{- end }}
+{{- else }}
+  集群内 Port-Forward 访问：
+    kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kubea.serviceName" . }} {{ .Values.service.ports.api }}:{{ .Values.service.ports.api }}
+    浏览器打开 http://127.0.0.1:{{ .Values.service.ports.api }}
+{{- end }}
+
+{{- $secretName := include "kubea.secretName" . -}}
+{{- $existingSecret := include "kubea.effectiveExistingSecret" . -}}
+{{- $chartManaged := and .Values.secrets.create (empty $existingSecret) -}}
+2. 管理员与密钥来源：
+   - 默认管理员账号：{{ .Values.auth.adminUsername }}（凭据与 Token 来自 Secret "{{ $secretName }}"）。
+{{- if $chartManaged }}
+   - 查看自动生成的管理员密码：
+     kubectl get secret -n {{ .Release.Namespace }} {{ $secretName }} -o jsonpath='{.data.KUBEA_ADMIN_PWD}' | base64 -d; echo
+   - [安全与灾备提示] 当前使用 Chart 自动生成 Secret（首次生成后在 helm upgrade 时通过 lookup 复用）；请立即备份，生产/GitOps 建议使用 global.existingSecret：
+     kubectl get secret -n {{ .Release.Namespace }} {{ $secretName }} -o yaml > kubea-secrets-backup.yaml
+{{- end }}
+{{- if .Values.ha.enabled }}
+   - [HA 模式已启用] replicaCount={{ .Values.replicaCount }}，主控面以 K8s Lease "{{ .Values.ha.leaseName }}" 选主，依赖 PostgreSQL 18 + Valkey 9.1 + RustFS/S3 与固定 >= 16 字节 `KUBEA_SECRET_KEY`。
+   - 嵌入式中间件：postgresql.enabled={{ .Values.postgresql.enabled }}，valkey.enabled={{ .Values.valkey.enabled }}（mode={{ .Values.valkey.mode }}），rustfs.enabled={{ .Values.rustfs.enabled }}。
+   - 存量数据离线迁移：可先通过 `--set legacyMigration.enabled=true --set legacyMigration.migrateOnly=true --set legacyMigration.existingClaim=<旧PVC名>` 运行 `Job/{{ include "kubea.boundedName" (dict "base" (include "kubea.fullname" .) "suffix" "legacy-import" "maxLen" 63) }}`（只读挂载旧 PVC 执行 `--migrate-legacy --require-legacy-dir`）。
+{{- else }}
+   - 当前为单机兼容模式（ha.enabled=false，replicaCount={{ .Values.replicaCount }}）。
+{{- end }}
+
+3. 解耦 Sidecar 与持久化：
+{{- if .Values.sidecar.enabled }}
+   - AI Sidecar Deployment "{{ include "kubea.sidecarFullname" . }}" 使用账号 "{{ include "kubea.sidecarServiceAccountName" . }}"（sidecar.rbac.mode={{ default "none" ((.Values.sidecar.rbac | default dict).mode) }}，K8S_MCP_ACCESS={{ .Values.sidecar.settings.k8sMcpAccess }}；始终排除 Secret/RBAC/CRD/Webhook/Node 写），经 Service "{{ include "kubea.sidecarServiceName" . }}:{{ .Values.sidecar.port }}" 通信（强制要求 `KUBEA_AGENT_SIDECAR_TOKEN` 与 `KUBEA_AGENT_MCP_TOKEN`）。
+{{- else }}
+   - AI Sidecar 已禁用（sidecar.enabled=false）。
+{{- end }}
+{{- if eq (include "kubea.serverMountsPvc" .) "true" }}
+   - 主控 PVC "{{ include "kubea.pvcName" . }}" 持久化单机 /app/data 配置与本地记录。
+{{- else if .Values.ha.enabled }}
+   - HA 无状态主控不挂载 /app/data PVC（全量业务状态持久化于 PostgreSQL、Valkey 与对象存储 S3）。
+{{- else }}
+   - [警告] persistence.enabled=false，单机主控 /app/data 使用 emptyDir，Pod 重建后本地配置与记录将丢失！
+{{- end }}
+{{- if .Values.sidecar.enabled }}
+{{- if eq (include "kubea.sidecarMountsPvc" .) "true" }}
+   - Sidecar PVC "{{ include "kubea.sidecarPvcName" . }}" 持久化工作区与 Claude 全局记忆。
+{{- else }}
+   - [警告] sidecar.persistence.enabled=false，Sidecar /app/data 使用 emptyDir，Pod 重建后工作区将丢失！
+{{- end }}
+{{- end }}
+
+4. 集群内集成地址（Alertmanager / OOM Webhook / OTLP）：
+   - Alertmanager Webhook 接收地址：http://{{ include "kubea.serviceName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.ports.webhook }}/webhook-alert
+   - OOM 回调地址：http://{{ include "kubea.serviceName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.ports.webhook }}/oom-hook
+{{- end }}

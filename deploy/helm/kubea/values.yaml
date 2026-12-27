@@ -1,0 +1,810 @@
+# ==============================================================================
+# KubeZhiwei Helm Chart 默认配置文件
+# 架构说明：默认启用 HA + 自研中间件子 Chart（PostgreSQL 18 + Valkey 9.1 + RustFS 1.0.6）；
+#          可通过 postgresql.enabled=false / valkey.enabled=false / rustfs.enabled=false 切换外部组件，
+#          或参考 examples/values-standalone.yaml 启用单机兼容模式（ha.enabled=false）；
+#          AI Agent Sidecar 运行于独立 Deployment（kubea-sidecar-sa，默认 none 零 RBAC 模式且 automountServiceAccountToken=false，支持显式切换 readonly/recovery 并严格排除 Secret/RBAC/节点写权限）。
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. 全局与工作负载基础配置 (Global & Workload Basics)
+# ------------------------------------------------------------------------------
+global:
+  # 全局镜像仓库前缀（非空时拼接到主控、Sidecar 与子 Chart 镜像之前，例如 "registry.example.com"）
+  imageRegistry: ""
+  # 私有镜像仓库拉取凭证 Secret 名称列表，例如: [{ name: regcred }]
+  imagePullSecrets: []
+  # 全局默认 StorageClass（未单独指定各组件 persistence.storageClass 时生效）
+  storageClass: ""
+  # 全局复用已有 Secret（启用内置中间件子 Chart 时优先通过 global.existingSecret 统一共享）
+  existingSecret: ""
+  # 全局资源完整名称前缀（启用内置中间件子 Chart 时优先通过 global.fullnameOverride 统一前缀）
+  fullnameOverride: ""
+  # 附加到所有 Chart 资源的公共标签（注意：受保护标签 app/app.kubernetes.io/name/part-of/component 由 Chart 强制保留）
+  commonLabels: {}
+
+# 覆盖 Chart 名称前缀
+nameOverride: ""
+# 覆盖资源完整名称前缀（仅当所有内置子 Chart 均为 false 时可单独使用，否则请使用 global.fullnameOverride）
+fullnameOverride: ""
+# in-cluster 模式下 KubeZhiwei 识别的当前集群名称（保持与后端 API/OOM 默认集群一致）
+clusterName: "TST-1"
+
+# 主服务副本数（replicaCount > 1 时必须同时开启 ha.enabled=true，否则模板校验报错）
+replicaCount: 1
+
+updateStrategy:
+  # 更新策略类型: auto | Recreate | RollingUpdate
+  # auto: 仅当单机模式下主服务直接挂载 ReadWriteOnce PVC 时选用 Recreate，其余场景选用 RollingUpdate
+  type: "auto"
+
+# ------------------------------------------------------------------------------
+# 2. 高可用、嵌入式中间件 (PostgreSQL / Valkey / RustFS) 与安全基线配置
+# ------------------------------------------------------------------------------
+ha:
+  # 是否启用多副本 HA 模式（开启后强制要求 KUBEA_SECRET_KEY 非空且 >=16 字节，主服务不挂载 /app/data PVC）
+  enabled: true
+  # K8s coordination.k8s.io/v1 Lease 选主对象名称
+  leaseName: "kubea-leader"
+  leaseDurationSeconds: 15
+  renewDeadlineSeconds: 10
+  retryPeriodSeconds: 2
+  # Leader 接管时是否向 IM 发送自检测试通知
+  startupTestNotify: false
+  # Sidecar 存储访问模式（留空时 HA 自动取 remote，单机自动取 local）: "" | local | remote
+  sidecarStorageMode: ""
+  # 启动期存量本地文件迁移检查模式: auto | strict | skip
+  legacyImportMode: "skip"
+
+postgresql:
+  # 是否随 KubeZhiwei 一并部署嵌入式 PostgreSQL 18 子 Chart；外部数据库场景设为 false 并配置 external/KUBEA_PG_DSN
+  # 嵌入式内核调优项（postgresql.config.* / postgresql.shmVolume.* / postgresql.resources）默认值位于 charts/postgresql/values.yaml
+  enabled: true
+  auth:
+    username: "kubea"
+    database: "kubea"
+    secretKey: "KUBEA_PG_PASSWORD"
+  service:
+    port: 5432
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    size: 10Gi
+    retainOnUninstall: true
+  # 当 postgresql.enabled=false 时使用的外置 PostgreSQL 连接参数（密码通过 Secret KUBEA_PG_PASSWORD 或 KUBEA_PG_DSN 注入）
+  external:
+    host: ""
+    port: 5432
+    database: "kubea"
+    user: "kubea"
+    sslMode: "disable"
+  pool:
+    maxOpenConns: 50
+    maxIdleConns: 15
+    connMaxLifetime: "30m"
+    connMaxIdleTime: "5m"
+    queryTimeoutSeconds: 10
+    autoMigrate: true
+
+valkey:
+  # 是否随 KubeZhiwei 一并部署嵌入式 Valkey 9.1 子 Chart；外部集群设为 false 并配置 external/KUBEA_VALKEY_ADDRS
+  # 嵌入式内核调优与反亲和策略（valkey.config.* / valkey.podAntiAffinity）默认值位于 charts/valkey/values.yaml
+  enabled: true
+  # 嵌入式部署模式: standalone (单实例) | sentinel (3 数据 + 3 Sentinel)
+  mode: "standalone"
+  auth:
+    enabled: true
+    secretKey: "KUBEA_VALKEY_PASSWORD"
+  sentinel:
+    masterName: "mymaster"
+    dataReplicas: 3
+    replicas: 3
+    quorum: 2
+    port: 26379
+    persistence:
+      enabled: true
+      storageClass: ""
+      size: 1Gi
+      retainOnUninstall: true
+  service:
+    port: 6379
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    size: 5Gi
+    retainOnUninstall: true
+  # 当 valkey.enabled=false 时使用的外置 Valkey/Redis 连接参数
+  external:
+    addrs: []
+    mode: "auto"
+    masterName: ""
+    username: ""
+    sentinelAuth: true
+    tlsEnabled: false
+  client:
+    db: 0
+    dialTimeoutSeconds: 5
+    readTimeoutSeconds: 3
+    writeTimeoutSeconds: 3
+    poolSize: 32
+
+rustfs:
+  # 是否随 KubeZhiwei 一并部署嵌入式 RustFS 1.0.6 对象存储子 Chart；外部 S3/MinIO 设为 false 并配置 integrations.minio
+  # 嵌入式内存回收与缓冲画像参数（rustfs.config.*）默认值位于 charts/rustfs/values.yaml
+  enabled: true
+  auth:
+    accessKeySecretKey: "KUBEA_S3_ACCESS_KEY"
+    secretKeySecretKey: "KUBEA_S3_SECRET_KEY"
+  console:
+    enabled: true
+  region: "us-east-1"
+  service:
+    apiPort: 9000
+    consolePort: 9001
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    size: 20Gi
+    retainOnUninstall: true
+
+security:
+  sessionTtlHours: 24
+  loginMaxAttempts: 5
+  loginLockoutMinutes: 15
+  passwordMinLength: 8
+  requireFirstLoginPasswordChange: true
+
+# 离线存量数据导入一次性 Job（Upgrade 前按需置 true 并指定存量旧 PVC 执行 --migrate-legacy --require-legacy-dir）
+legacyMigration:
+  enabled: false
+  # 设为 true 时进入“迁移专用阶段”：仅部署依赖中间件、Secret/ConfigMap/RBAC/SA 与迁移 Job，
+  # 跳过主服务/Sidecar Deployment、ClusterIP/Headless/NodePort Service 与 Ingress，防止空库抢先服务或占用旧 NodePort
+  migrateOnly: false
+  # 必须显式指定待迁移的原单机 /app/data PVC 名称，防止误挂空卷跳过导入
+  existingClaim: ""
+  requireLegacyDir: true
+  backoffLimit: 3
+
+# ------------------------------------------------------------------------------
+# 3. Go 主服务容器配置 (Server)
+# ------------------------------------------------------------------------------
+server:
+  image:
+    # 镜像仓库前缀；global.imageRegistry 非空时以后者为准。repository 填写完整仓库地址时请将本项置空（sidecar.image 同理）
+    registry: "ghcr.io/yunzck8s"
+    repository: kubea
+    # 留空默认使用 Chart.yaml 的 appVersion
+    tag: ""
+    pullPolicy: IfNotPresent
+
+  # 使用 Pod ServiceAccount 的 InCluster 模式访问本集群
+  inCluster: true
+  # 默认业务命名空间（KUBEA_APP_NAMESPACE）：业务工作负载解析、SLA 服务映射等未指定命名空间时使用
+  appNamespace: "default"
+  # Velero 备份 CR 所在命名空间
+  veleroNamespace: "velero"
+  # 节点退役时保留不驱逐的系统/存储命名空间（逗号分隔）
+  retireKeepNamespaces: "kube-system,vmks,openebs"
+  # 多副本反亲和策略: soft (preferred) | hard (required) | off
+  podAntiAffinity: "soft"
+  # 滚动终止前 preStop 排空等待秒数（0 表示不注入 preStop）
+  preStopSleepSeconds: 5
+  # 是否以只读 hostPath (File) 挂载宿主机 /etc/hosts 至 /etc/kubea-host-hosts（供 App Market 解析私有 Harbor 域名；默认关闭）
+  mountHostEtcHosts: false
+  # 可选 Pod 级静态主机名映射（非空时渲染至 Deployment spec.template.spec.hostAliases）
+  hostAliases: []
+  # 应用市场存储生命周期参数
+  market:
+    # 离线镜像归档默认保留天数（0 表示永久保留，默认 7 天）
+    imageRetentionDays: 7
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+  # 主服务健康检查探针（端口 :19090，存活 /healthz + 就绪 /readyz）
+  probes:
+    startup:
+      enabled: true
+      path: "/healthz"
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 36
+    liveness:
+      enabled: true
+      path: "/healthz"
+      initialDelaySeconds: 15
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 3
+    readiness:
+      enabled: true
+      path: "/readyz"
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+  # /tmp emptyDir 临时卷容量上限（用于暂存多 GB OOM .hprof 堆转储与 App Market 离线包临时文件）
+  tmpVolume:
+    sizeLimit: "16Gi"
+
+  # 额外环境变量 / Secret 引用 / 卷挂载扩展
+  extraEnv: []
+  extraEnvFromSecrets: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+# ------------------------------------------------------------------------------
+# 4. 独立 AI Agent Sidecar 配置 (Decoupled Sidecar)
+# ------------------------------------------------------------------------------
+sidecar:
+  # 是否部署独立 kubea-agent-sidecar 工作负载（同时控制 config.yaml 的 agent.enabled）
+  enabled: true
+  image:
+    registry: "ghcr.io/yunzck8s"
+    repository: kubea-agent-sidecar
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+  # Sidecar 独立 Service 端口
+  port: 19192
+  # 可选外部自定义 Sidecar URL（非空时覆盖自动拼接的集群内 Service 地址）
+  externalUrl: ""
+  # 可选 Go 内部 LLM 路由基地址（留空时，在 sidecar.enabled=true 且 replicaCount > 1 时自动指向稳定内部 ClusterIP Service）
+  llmRouterBaseUrl: ""
+
+
+  # 主服务 ha.enabled=true 时，所有 Pi 会话条目由 Go 存入 PostgreSQL，包括单副本 Sidecar。
+  # 以下开关仅控制 Sidecar 多副本部署，要求主服务 HA 和已存在的共享 RWX 卷。
+  ha:
+    enabled: false
+
+  # Sidecar 副本数（仅在 sidecar.ha.enabled=true 且 autoscaling.enabled=false 时生效；>1 必须开启 sidecar.ha.enabled）
+  replicaCount: 1
+
+  # Sidecar 多副本反亲和策略: preferred | required | none（仅 sidecar.ha.enabled=true 时渲染）
+  podAntiAffinity: "preferred"
+
+  # Sidecar HPA 自动扩缩容（仅 sidecar.ha.enabled=true 且开启时渲染 autoscaling/v2 HPA 并交由 HPA 接管 replicas）
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+    targetMemoryUtilizationPercentage: 80
+
+  # Sidecar HA 滚动终止前 preStop 排空等待秒数（0 表示不注入 preStop）
+  drainSleepSeconds: 5
+
+  updateStrategy:
+    # auto | Recreate | RollingUpdate（sidecar.ha.enabled=true 时强制 RollingUpdate；RWO PVC 场景默认自动选用 Recreate 避免多 Pod 挂载死锁）
+    type: "auto"
+
+  service:
+    # 留空默认 "<fullname>-agent-sidecar"
+    name: ""
+    annotations: {}
+
+  serviceAccount:
+    create: true
+    name: "kubea-sidecar-sa"
+    annotations: {}
+
+  # Sidecar ClusterRole 权限模式:
+  # - none (默认): Go-MCP-Only 零 RBAC 侧车（不创建 Sidecar ClusterRole/ClusterRoleBinding，Pod 设置 automountServiceAccountToken: false，强制关闭 K8S_MCP_ENABLED）
+  # - readonly: 纯只读 get/list/watch（无写动词、无 pods/exec）
+  # - recovery: 诊断 + 核心工作负载/配置/存储/Velero 恢复写操作及 pods/exec，严格排除 Secret/RBAC/CRD/Webhook/Node 写
+  rbac:
+    mode: "none"
+
+  # 单副本默认挂独立 RWO 卷。sidecar.ha.enabled=true 要求 enabled=true、existingClaim 和 ReadWriteMany。
+  persistence:
+    enabled: true
+    existingClaim: ""
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    annotations: {}
+    retainOnUninstall: true
+
+  # Sidecar 与 Agent 运行参数（对应 sidecar 环境变量与 config.yaml agent 段）
+  settings:
+    # 最大并发会话数（全局池，默认 12）
+    maxConcurrentSessions: 12
+    # 单用户最大并发交互会话数
+    perUserMaxConcurrent: 3
+    # 并发槽位排队等待超时（秒）
+    queueTimeoutSec: 30
+    # 单轮交互对话最大工具调用轮次
+    maxTurns: 150
+    # 单轮告警自动分诊最大工具调用轮次
+    alertMaxTurns: 60
+    # 空闲会话回收时间（毫秒，默认 30 分钟）
+    sessionIdleTtlMs: 1800000
+    # 模型响应流停滞判定超时（毫秒，默认 3 分钟）
+    streamStallMs: 180000
+    # 工具审批等待超时（毫秒，默认 30 分钟）
+    toolConfirmTimeoutMs: 1800000
+    # 是否启用内置 kubernetes-mcp-server（默认 false；全部 K8s 运维操作经 Go MCP 授权与审计闭环，且 sidecar.rbac.mode=none 时强制为 false）
+    k8sMcpEnabled: false
+    # kubernetes-mcp-server 工具集权限级别: readonly | no-destructive | full（仅显式开启 k8sMcpEnabled 且 sidecar.rbac.mode 非 none 时生效）
+    k8sMcpAccess: "readonly"
+    # CLI 内置工具（Bash/Read/Edit 等）开放级别: full | off
+    builtinToolsAccess: "full"
+    # 同名告警自动分诊冷却窗口
+    investigateNameCooldown: "2h"
+    # 告警分诊报告本地保留时长
+    investigateReportRetention: "720h"
+    # 单次工具返回结果截断上限（字节）
+    toolResultMaxBytes: 8192
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+  probes:
+    liveness:
+      enabled: true
+      initialDelaySeconds: 15
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 3
+    readiness:
+      enabled: true
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+  extraEnv: []
+
+# ------------------------------------------------------------------------------
+# 5. 网络接入配置 (Service / ExternalService / Ingress)
+# ------------------------------------------------------------------------------
+service:
+  # 集群内 ClusterIP Service 名称（OOM Webhook 回调、TLS 证书 SAN 与 Sidecar 回调指向此名称）
+  name: "kubea"
+  annotations: {}
+  # 无头 Service（供多副本间或运维巡检按 Pod DNS 直连）
+  headless:
+    enabled: true
+  ports:
+    # 控制台 UI、REST API 与 WebSocket 端口
+    api: 19090
+    # Alertmanager / OOM-hook / 集群内 OTLP HTTP 接收端口
+    webhook: 19191
+    # OOM MutatingAdmissionWebhook HTTPS 端口
+    admission: 19443
+
+externalService:
+  # 是否创建对外暴露的独立 Service（NodePort / LoadBalancer）
+  enabled: true
+  # 服务类型: NodePort | LoadBalancer
+  type: NodePort
+  annotations: {}
+  # API 端口对应的 NodePort（默认 30199；设为 null 时由 K8s 自动分配）
+  apiNodePort: 30199
+  exposeWebhook:
+    # 是否同时对外暴露 19191 Webhook 端口（集群内 Alertmanager 统一走 ClusterIP DNS，仅跨集群外部推送时按需开启）
+    enabled: false
+    nodePort: 30191
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: kubea.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# ------------------------------------------------------------------------------
+# 6. 持久化存储配置 (Persistence)
+# ------------------------------------------------------------------------------
+persistence:
+  # 单机模式下 Go 主控 /app/data 持久化 PVC（默认 HA 无状态模式不创建不挂载；Sidecar 独立卷见 sidecar.persistence）
+  enabled: false
+  # 复用集群内已有 PVC（非空时跳过创建新 PVC）
+  existingClaim: ""
+  # 存储类名称；留空回退 global.storageClass，"-" 表示显式置空 storageClassName
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  annotations: {}
+  # 为 PVC 添加 helm.sh/resource-policy: keep，防止 helm uninstall 误删持久化数据
+  retainOnUninstall: true
+
+# ------------------------------------------------------------------------------
+# 7. 身份与权限配置 (ServiceAccount & RBAC)
+# ------------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  name: "kubea-sa"
+  annotations: {}
+
+rbac:
+  create: true
+  # 默认收敛为显式资源权限；如需动态管理未内置 CRD 可按需置 true 或通过 extraRules 授权
+  allowWildcardCRs: false
+  # 留空自动采用 "<Release.Namespace>-<fullname>" 隔离多命名空间部署
+  clusterRoleNameOverride: ""
+  sidecarClusterRoleNameOverride: ""
+  # 追加自定义 ClusterRole 规则
+  extraRules: []
+
+# ------------------------------------------------------------------------------
+# 8. 认证与敏感密钥配置 (Auth & Secrets)
+# ------------------------------------------------------------------------------
+auth:
+  # 管理员登录用户名
+  adminUsername: "admin"
+  # 内置只读账号用户名
+  readonlyUsername: "readonly"
+
+secrets:
+  # 是否由 Chart 创建 Secret；若使用外部 Secret（如 SealedSecret / ESO），设为 false 并填写 global.existingSecret
+  create: true
+  existingSecret: ""
+
+  # 敏感密钥明文值（留空且集群中尚无同名键时：sidecarToken/mcpToken、HA 下的 pgPassword/valkeyPassword/s3 密钥/secretKey/adminPassword
+  # 均在首次安装时自动生成并通过 Helm lookup 在升级时复用；生产/GitOps 建议关闭 create 并使用 global.existingSecret）
+  data:
+    adminPassword: ""
+    adminToken: ""
+    readonlyPassword: ""
+    secretKey: ""
+    breakglassToken: ""
+    pgPassword: ""
+    pgDsn: ""
+    valkeyAddrs: ""
+    valkeyUsername: ""
+    valkeyPassword: ""
+    valkeySentinelUsername: ""
+    valkeySentinelPassword: ""
+    redisAddrs: ""
+    redisUsername: ""
+    redisPassword: ""
+    sidecarToken: ""
+    mcpToken: ""
+    clickhousePassword: ""
+    s3AccessKey: ""
+    s3SecretKey: ""
+    minioAccessKey: ""
+    minioSecretKey: ""
+    wechatWebhookUrl: ""
+    dingtalkWebhookUrl: ""
+    feishuWebhookUrl: ""
+    cloudWebhookUrl: ""
+    pulsehubEnrollmentKey: ""
+    vlogAuthToken: ""
+    grafanaPassword: ""
+    grafanaApiToken: ""
+    apmClickhousePassword: ""
+    apmCollectorToken: ""
+
+  # 逻辑密钥键名到 K8s Secret Key（同时也是容器环境变量名）的映射
+  keyNames:
+    adminPassword: KUBEA_ADMIN_PWD
+    adminToken: KUBEA_ADMIN_TOKEN
+    readonlyPassword: KUBEA_READONLY_PWD
+    secretKey: KUBEA_SECRET_KEY
+    breakglassToken: KUBEA_BREAKGLASS_TOKEN
+    pgPassword: KUBEA_PG_PASSWORD
+    pgDsn: KUBEA_PG_DSN
+    valkeyAddrs: KUBEA_VALKEY_ADDRS
+    valkeyUsername: KUBEA_VALKEY_USERNAME
+    valkeyPassword: KUBEA_VALKEY_PASSWORD
+    valkeySentinelUsername: KUBEA_VALKEY_SENTINEL_USERNAME
+    valkeySentinelPassword: KUBEA_VALKEY_SENTINEL_PASSWORD
+    redisAddrs: KUBEA_REDIS_ADDRS
+    redisUsername: KUBEA_REDIS_USERNAME
+    redisPassword: KUBEA_REDIS_PASSWORD
+    sidecarToken: KUBEA_AGENT_SIDECAR_TOKEN
+    mcpToken: KUBEA_AGENT_MCP_TOKEN
+    clickhousePassword: CLICKHOUSE_PASSWORD
+    s3AccessKey: KUBEA_S3_ACCESS_KEY
+    s3SecretKey: KUBEA_S3_SECRET_KEY
+    minioAccessKey: MINIO_ACCESS_KEY
+    minioSecretKey: MINIO_SECRET_KEY
+    wechatWebhookUrl: WECHAT_WEBHOOK_URL
+    dingtalkWebhookUrl: DINGTALK_WEBHOOK_URL
+    feishuWebhookUrl: FEISHU_WEBHOOK_URL
+    cloudWebhookUrl: CLOUD_WEBHOOK_URL
+    pulsehubEnrollmentKey: KUBEA_PULSEHUB_ENROLLMENT_KEY
+    vlogAuthToken: VLOG_AUTH_TOKEN
+    grafanaPassword: GRAFANA_PASSWORD
+    grafanaApiToken: GRAFANA_API_TOKEN
+    apmClickhousePassword: APM_CLICKHOUSE_PASSWORD
+    apmCollectorToken: APM_COLLECTOR_TOKEN
+
+# ------------------------------------------------------------------------------
+# 9. 外部组件与可观测集成配置 (Integrations)
+# ------------------------------------------------------------------------------
+integrations:
+  # 告警通知渠道（支持同时启用多个，如 ["wechat", "dingtalk"]）
+  notifiers:
+    activeClients:
+      - wechat
+    wechat:
+      # 仅在 secrets.create=true 且未指定 existingSecret 时自动写入 Secret（绝不落入 ConfigMap）；生产/外部 Secret 模式请留空并通过 WECHAT_WEBHOOK_URL 注入
+      webhookUrls: []
+    dingtalk:
+      # 仅在 secrets.create=true 且未指定 existingSecret 时自动写入 Secret（绝不落入 ConfigMap）
+      webhookUrls: []
+    feishu:
+      # 仅在 secrets.create=true 且未指定 existingSecret 时自动写入 Secret（绝不落入 ConfigMap）
+      webhookUrls: []
+
+  # ClickHouse（Nginx 网关日志、网站 SLA 与大流量告警数据源；host 为空时自动禁用相关后台任务）
+  clickhouse:
+    host: ""
+    port: 9000
+    database: "nginxlogs"
+    username: "default"
+
+  # 对象存储 S3 / RustFS / MinIO（OOM 堆转储文件归档；rustfs.enabled=true 且留空时自动解析为嵌入式 RustFS Service）
+  minio:
+    endpoint: ""
+    externalEndpoint: ""
+    accessKey: ""
+    bucketName: "heap-dumps"
+    useSsl: false
+    region: ""
+
+  # App Market 离线包与 Helm Chart 对象存储桶配置（复用上述 S3 / RustFS / MinIO 客户端）
+  market:
+    bucketName: "kubea-app-market"
+
+  # PulseHub 中心告警平台接入（url 为空则不启用）
+  pulsehub:
+    url: ""
+    secretName: "kubea-pulsehub-credential"
+
+  # Alertmanager 定期对账配置（"auto" 自动探测集群内监控栈，"off" 禁用，或填写显式 URL）
+  alertmanager:
+    apiUrl: "auto"
+    reconcileInterval: "60s"
+
+  # 指标监控后端（自动识别 Prometheus / VictoriaMetrics，或通过 forceBackend 强制指定）
+  metrics:
+    # 可选: "" | prometheus | vm_prometheus | vm_vmks
+    forceBackend: ""
+    # 非空时注入 VMSELECT_ENDPOINT 环境变量全局覆盖自动探测
+    vmSelectEndpoint: ""
+    vmSelectTenant: "0"
+    backends:
+      prometheus:
+        endpoint: "http://prom-kube-prometheus-stack-prometheus.prometheus:9090"
+        timeout: 15
+        alertmanagerUrl: "http://prom-kube-prometheus-stack-alertmanager.prometheus:9093"
+      vmPrometheus:
+        endpoint: "http://vmselect-vm-victoria-metrics-k8s-stack.prometheus:8481"
+        timeout: 15
+        tenantId: "0"
+        alertmanagerUrl: "http://vmalertmanager-vm-victoria-metrics-k8s-stack.prometheus:9093"
+      vmKs:
+        endpoint: "http://vmselect-vmks-victoria-metrics-k8s-stack.vmks:8481"
+        timeout: 15
+        tenantId: "0"
+        alertmanagerUrl: "http://vmalertmanager-vmks-victoria-metrics-k8s-stack.vmks:9093"
+
+  # 日志后端（用于日志查询与 OOM 自动 Dump 轮询）
+  logs:
+    # 可选: "" | loki_standalone | loki_cluster | vlog_cluster
+    forceBackend: ""
+    backends:
+      lokiStandalone:
+        endpoint: "http://loki.prometheus:3100"
+        timeout: 30
+      lokiCluster:
+        endpoint: "http://loki-distributed-gateway.prometheus"
+        timeout: 30
+        tenantId: "fake"
+      vlogCluster:
+        endpoint: "http://vlc-victoria-logs-cluster-vlselect.vmks:9471"
+        timeout: 30
+        tenantId: ""
+    # 兼容旧配置段的 Loki 回退参数
+    legacyLoki:
+      endpoint: "http://loki-distributed-gateway.prometheus"
+      timeout: 30
+      mode: "microservices"
+      tenantId: "fake"
+
+  # Grafana 自动识别与大盘外跳配置
+  grafana:
+    # 可选: "" | prom_grafana | vm_grafana | vmks_grafana
+    forceBackend: ""
+    endpoint: ""
+    externalUrl: ""
+    username: ""
+    timeoutSeconds: 15
+    backends:
+      promGrafana:
+        endpoint: "http://prom-grafana.prometheus:80"
+        externalUrl: ""
+        timeout: 15
+      vmGrafana:
+        endpoint: "http://vm-grafana.prometheus:80"
+        externalUrl: ""
+        timeout: 15
+      vmksGrafana:
+        endpoint: "http://vmks-grafana.vmks:80"
+        externalUrl: ""
+        timeout: 15
+
+  # 原生 APM（Applications / Service Map / Traces / Profiling）数据源覆盖配置
+  apm:
+    clickhouseAddr: ""
+    clickhouseDatabase: ""
+    clickhouseUser: ""
+    metricsEndpoint: ""
+    profileTtlSeconds: 604800
+    timeoutSeconds: 15
+
+# ------------------------------------------------------------------------------
+# 10. 核心业务功能开关与策略配置 (Features)
+# ------------------------------------------------------------------------------
+features:
+  # OOM 自动堆转储与 MutatingWebhook 无感注入
+  oomAutoDump:
+    enabled: true
+    # 触发模式: hybrid | hook | log
+    triggerMode: "hybrid"
+    webhook:
+      # 设为 null 时跟随 triggerMode（hybrid/hook 开启，log 关闭）；可显式设 true/false 强制覆盖
+      enabled: null
+      tlsSecretName: "kubea-webhook-tls"
+      # 留空自动生成按 Release+Namespace 隔离的唯一名称 "zz-<ns>-<fullname>-oom-injector"（带 8 位防碰撞哈希）；
+      # 仅接管单集群存量固定配置时显式指定
+      webhookConfigName: ""
+    query:
+      pollInterval: 60
+      lookbackWindow: 120
+      # 监控的业务命名空间（置空时回退 server.appNamespace，不会回退到 Release 命名空间）
+      targetNamespaces:
+        - "default"
+      excludeApps:
+        - "kubea"
+      patterns:
+        - "java.lang.OutOfMemoryError"
+        - "OutOfMemoryError: Java heap space"
+        - "OutOfMemoryError: GC overhead limit exceeded"
+        - "OutOfMemoryError: Metaspace"
+    dedup:
+      dumpWindowHours: 24
+    dump:
+      path: "/dumps"
+      enableAutoUpload: true
+      enableNotification: true
+      retentionDays: 30
+
+  # 网站 SLA 监控基础配置
+  monitor:
+    defaultSlo: 0.999
+    domainSlos: {}
+    domainAllowlist: []
+    ignoreWebsocket: true
+    websocketPaths:
+      - "/ws"
+      - "*/ws/*"
+      - "*/websocket*"
+      - "/socket.io/*"
+    ignoredPaths: []
+    latencyExemptPaths:
+      - "*oss*"
+      - "*upload*"
+      - "*download*"
+      - "*export*"
+    serviceMappings: []
+
+  # Nginx 接口级与微服务级 SLA 自动告警（v2 四规则均衡默认）
+  nginxAlert:
+    enabled: false
+    checkInterval: 60
+    ruleSchemaVersion: 2
+    evalWindowMinutes: 10
+    minRequests: 50
+    error5xxEnabled: true
+    error5xxRateP2: 0.01
+    error5xxRateP1: 0.05
+    error5xxMinCount: 5
+    latencyEnabled: true
+    latencyIncreaseP2: 1.0
+    latencyIncreaseP1: 2.0
+    latencyMinP95Ms: 3000
+    latencyMinDeltaMs: 2000
+    latencyP1FloorMs: 10000
+    slowCancelEnabled: true
+    slowCancelRateP3: 0.03
+    slowCancelMinSeconds: 3.0
+    slowCancelMinCount: 5
+    client4xxEnabled: true
+    client4xxRateP3: 0.10
+    client4xxMinCount: 10
+    client4xxIgnore404: true
+    shortWindowMinutes: 10
+    longWindowMinutes: 60
+    yesterdayPadMinutes: 15
+    shortWindowMinRequests: 50
+    longWindowMinRequests: 100
+    interfaceP99ErrorRateP3: 0.01
+    interfaceP95ErrorRateP2: 0.01
+    interfaceP95ErrorRateP1: 0.05
+    interfaceP95FluctuationP1: 2.0
+    serviceP99ErrorRateP1: 0.05
+    serviceP95FluctuationP1: 2.0
+    fluctuationMinDeltaMs: 2000
+    sustainCycles: 5
+    resolveCycles: 5
+
+  # Nginx 大流量请求/响应告警
+  trafficAlert:
+    enabled: false
+    checkInterval: 300
+    requestSizeThreshold: 1048576
+    responseSizeThreshold: 5242880
+    timeWindow: 10
+    countThreshold: 5
+
+  # 统一告警管道与过滤规则
+  alertPipeline:
+    repeatInterval: "4h"
+    filter:
+      alertName:
+        include: []
+        exclude:
+          - "*Test*"
+          - "DebugAlert"
+          - "InfoInhibitor"
+      severity:
+        include:
+          - "emergency"
+          - "critical"
+          - "warning"
+        exclude:
+          - "info"
+          - "none"
+    inhibitRules: []
+
+# ------------------------------------------------------------------------------
+# 11. 调度与安全上下文配置 (Scheduling & Security Context)
+# ------------------------------------------------------------------------------
+podAnnotations: {}
+podLabels: {}
+podSecurityContext: {}
+securityContext: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+terminationGracePeriodSeconds: 30
+
+# ------------------------------------------------------------------------------
+# 12. 高级配置逃生口 (Config Overrides)
+# 通过 Helm mustMergeOverwrite 深度合并到生成的对应 YAML 文件中，
+# 用于注入未在上面暴露的实验性或定制配置项。
+# ------------------------------------------------------------------------------
+configOverrides:
+  # 合并到 config.yaml
+  main: {}
+  # 合并到 config-monitor.yaml
+  monitor: {}
+  # 合并到 config-dump.yaml
+  dump: {}

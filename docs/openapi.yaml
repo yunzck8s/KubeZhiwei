@@ -1,0 +1,2730 @@
+openapi: 3.1.0
+info:
+  title: KubeZhiwei 告警静默、内存诊断、知微台与权限审计 API
+  version: 1.0.0
+  description: 详见 api-alert-silences.md、api-oom-dump.md、api-agent-harness.md 和 api-iam-auth.md。
+servers:
+  - url: /
+security:
+  - BearerAuth: []
+paths:
+  /api/auth/me:
+    get:
+      operationId: getAuthMe
+      summary: 查询当前用户、角色绑定及有效权限
+      description: 需要有效登录凭证。host_scopes 汇总已配置的主机范围，实际授权按各角色绑定分别校验。
+      responses:
+        '200':
+          description: 当前认证主体
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AuthMeDTO' }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 需要先修改密码 }
+  /api/iam/users/{id}/bindings:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getIAMUserBindings
+      summary: 获取用户的角色绑定和主机范围
+      description: 需要 iam.read。多命名空间绑定按命名空间展开。
+      responses:
+        '200': { $ref: '#/components/responses/UserBindings' }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 无用户读取权限 }
+        '404': { description: 用户不存在 }
+        '503': { description: IAM 存储未启用 }
+    put:
+      operationId: putIAMUserBindings
+      summary: 全量替换用户的角色绑定
+      description: 需要 iam.write。只有超级管理员可以变更有效超级管理员的绑定或分配超级管理员角色及含 agent.shell.exec 的角色。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bindings]
+              properties:
+                bindings: { type: array, items: { $ref: '#/components/schemas/UserBindingInput' } }
+      responses:
+        '200': { $ref: '#/components/responses/UserBindings' }
+        '400': { description: 角色、授权范围或绑定参数无效 }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 无用户管理权限或不满足超级管理员限制 }
+        '404': { description: 用户不存在 }
+        '503': { description: IAM 存储未启用 }
+  /api/audit/platform:
+    get:
+      operationId: listPlatformAudit
+      summary: 查询平台操作审计
+      description: 需要 platform.audit.read。支持按操作来源和会话、回合、工具调用 ID 组合筛选。
+      parameters:
+        - { $ref: '#/components/parameters/AuditSource' }
+        - { $ref: '#/components/parameters/AuditActor' }
+        - { $ref: '#/components/parameters/AuditActorType' }
+        - { $ref: '#/components/parameters/AuditViaAgent' }
+        - { $ref: '#/components/parameters/AuditSessionID' }
+        - { $ref: '#/components/parameters/AuditTurnID' }
+        - { $ref: '#/components/parameters/AuditToolUseID' }
+        - { $ref: '#/components/parameters/AuditKeyword' }
+        - { $ref: '#/components/parameters/AuditPage' }
+        - { $ref: '#/components/parameters/AuditPageSize' }
+        - { name: cluster, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: method, in: query, schema: { type: string } }
+        - { name: tool_name, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 平台操作审计记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [total, items]
+                        properties:
+                          total: { type: integer }
+                          items: { type: array, items: { $ref: '#/components/schemas/PlatformAuditEntry' } }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 无审计读取权限 }
+  /api/agent/audit:
+    get:
+      operationId: listAgentAudit
+      summary: 查询AI 工具审计
+      description: 需要 platform.audit.read 或 agent.settings.manage。支持按操作来源和会话、回合、工具调用 ID 组合筛选。
+      parameters:
+        - { $ref: '#/components/parameters/AuditSource' }
+        - { $ref: '#/components/parameters/AuditActor' }
+        - { $ref: '#/components/parameters/AuditActorType' }
+        - { $ref: '#/components/parameters/AuditViaAgent' }
+        - { $ref: '#/components/parameters/AuditSessionID' }
+        - { $ref: '#/components/parameters/AuditTurnID' }
+        - { $ref: '#/components/parameters/AuditToolUseID' }
+        - { $ref: '#/components/parameters/AuditKeyword' }
+        - { $ref: '#/components/parameters/AuditPage' }
+        - { $ref: '#/components/parameters/AuditPageSize' }
+        - { name: cluster, in: query, schema: { type: string } }
+        - { name: tool_name, in: query, schema: { type: string } }
+        - { name: decision, in: query, schema: { type: string, enum: [confirm, exec, allow, allow_always, deny, timeout] } }
+      responses:
+        '200':
+          description: AI 工具审计记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [total, items]
+                        properties:
+                          total: { type: integer }
+                          items: { type: array, items: { $ref: '#/components/schemas/AgentAuditEntry' } }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 无审计读取权限 }
+        '503': { description: AI 服务或审计存储未启用 }
+  /api/k8s/hosts/audit:
+    get:
+      operationId: listHostAudit
+      summary: 查询主机命令审计
+      description: 需要 platform.audit.read。支持按操作来源和会话、回合、工具调用 ID 组合筛选。
+      parameters:
+        - { $ref: '#/components/parameters/AuditSource' }
+        - { $ref: '#/components/parameters/AuditActor' }
+        - { $ref: '#/components/parameters/AuditActorType' }
+        - { $ref: '#/components/parameters/AuditViaAgent' }
+        - { $ref: '#/components/parameters/AuditSessionID' }
+        - { $ref: '#/components/parameters/AuditTurnID' }
+        - { $ref: '#/components/parameters/AuditToolUseID' }
+        - { $ref: '#/components/parameters/AuditKeyword' }
+        - { $ref: '#/components/parameters/AuditPage' }
+        - { $ref: '#/components/parameters/AuditPageSize' }
+        - { name: host_id, in: query, schema: { type: string } }
+        - { name: risk_level, in: query, schema: { type: string } }
+        - { name: risk_tier, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 主机命令审计记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [total, items, page, page_size]
+                        properties:
+                          total: { type: integer }
+                          items: { type: array, items: { $ref: '#/components/schemas/HostAuditEntry' } }
+                          page: { type: integer }
+                          page_size: { type: integer }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 无审计读取权限 }
+  /api/k8s/node/metrics:
+    get:
+      operationId: getNodeMetrics
+      summary: 查询节点指标与原始采样时间
+      description: 需要 cluster.node.read。timestamp 来自 metrics-server，缓存读取不改变该时间。
+      parameters:
+        - name: cluster
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 节点用量与容量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  msg: { type: string }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        timestamp: { type: string, format: date-time, description: 源数据缺失时省略 }
+                        cpuUsageMilli: { type: integer }
+                        cpuCapMilli: { type: integer }
+                        cpuPercent: { type: integer }
+                        memUsageBytes: { type: integer }
+                        memCapBytes: { type: integer }
+                        memPercent: { type: integer }
+        '400':
+          description: 查询参数无效
+        '403':
+          description: 无权限
+        '500':
+          description: 集群或节点指标读取失败
+  /api/agent/providers:
+    put:
+      operationId: updateAgentProvider
+      summary: 更新供应商配置
+      description: 需要 agent.chat 或 agent.settings.manage，并校验供应商归属或管理员权限。响应 data 返回脱敏配置。
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                template: { type: string }
+                logo: { type: string }
+                base_url: { type: string }
+                api_protocol:
+                  type: string
+                  description: 省略或留空保留原协议。
+                  enum: ['', anthropic-messages, openai-completions, openai-responses, google-generative-ai]
+                auth_style: { type: string }
+                api_key: { type: string, writeOnly: true, description: 留空保留原凭据 }
+                models: { type: array, items: { type: object } }
+                enabled: { type: boolean }
+                share_mode: { type: string }
+                shared_models: { type: array, items: { type: string } }
+                model_pricing: { type: object, additionalProperties: { type: object } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { description: 请求或协议无效 }
+        '403': { description: 权限不足 }
+        '404': { description: 供应商不存在 }
+  /api/agent/events:
+    get:
+      operationId: streamAgentUserEvents
+      summary: 订阅当前用户的知微台事件
+      description: memory_saved 与 prompt_suggestion 均严格仅发送给本人（超管与其他用户不可见）。memory_saved 的 data 包含 type、ts 和 memory_saved（session_id、turn_id、items），与回合流重复的保存项按 ID 和版本去重；prompt_suggestion 的 data 包含 type、ts 和 prompt_suggestion（session_id、turn_id、suggestion）。
+      responses:
+        '200':
+          description: 用户级 SSE 事件流
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '403': { description: 缺少 agent.chat 权限 }
+        '503': { description: 事件服务未就绪 }
+  /api/agent/chat:
+    post:
+      operationId: startAgentChat
+      summary: 启动知微台对话回合并订阅事件
+      description: 需要 agent.chat 和目标集群权限。省略 session_id 时新建会话。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                session_id: { type: string }
+                message: { type: string }
+                context: { type: object }
+                continue_turns: { type: boolean }
+                continue_from_max_turns: { type: boolean }
+                memory_disabled:
+                  type: boolean
+                  description: 首轮可传 true 停用可选记忆和相关工具。省略时继承本人会话策略。false 无法覆盖已停用的策略，恢复须显式更新会话开关。
+              anyOf:
+                - required: [message]
+                  properties:
+                    message: { type: string, pattern: '\S' }
+                - required: [continue_turns]
+                  properties:
+                    continue_turns: { const: true }
+                - required: [continue_from_max_turns]
+                  properties:
+                    continue_from_max_turns: { const: true }
+      responses:
+        '200': { $ref: '#/components/responses/AgentChatStream' }
+        '400': { description: 请求参数无效 }
+        '403': { description: 无权操作该会话或集群 }
+        '503': { description: 智能诊断不可用 }
+  /api/agent/chat/attach:
+    get:
+      operationId: attachAgentChat
+      summary: 回放并订阅知微台对话回合事件
+      description: 需要 agent.chat 和目标会话权限。断开订阅不会停止回合。已结束的回合若回放缓冲溢出且缺少终态帧，在回放末尾返回 SSE error（code=no_live_turn），客户端应核实会话历史。
+      parameters:
+        - { in: query, name: session_id, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200': { $ref: '#/components/responses/AgentChatStream' }
+        '400': { description: 缺少 session_id }
+        '403': { description: 无权操作该会话 }
+        '404': { description: 会话不存在或无可重接的回合 }
+        '503': { description: 智能诊断不可用 }
+  /api/agent/chat/steer:
+    post:
+      operationId: steerAgentChat
+      summary: 向活动回合插话或排队追问（支持定向子代理）
+      description: 需要 agent.chat 和目标会话对话权限。成功返回已入队的 session_id 与 mode。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id, turn_id, message, mode]
+              properties:
+                session_id: { type: string, minLength: 1 }
+                turn_id: { type: string, minLength: 1, description: 必须匹配当前活动回合 }
+                target_task_id:
+                  type: string
+                  pattern: '^[a-zA-Z0-9._:-]{1,128}$'
+                  description: 可选。定向投递至运行中的子代理任务；非活跃任务返回 409 task_not_active。
+                message: { type: string, minLength: 1, description: 最多 32 KiB 且不得全为空白 }
+                mode: { type: string, enum: [steer, follow_up] }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { description: 参数不合法 }
+        '403': { description: 无权操作会话 }
+        '404': { description: 会话或可接收消息的回合不存在 }
+        '409': { description: 回合不匹配（turn_mismatch）、定向子代理非活跃（task_not_active）、当前无法入队或引擎不支持（harness_unsupported） }
+        '502': { description: Sidecar 请求失败 }
+  /api/agent/plugins:
+    get:
+      operationId: listAgentPlugins
+      summary: 获取内置插件目录与生效态
+      description: 需要平台权限 agent.settings.manage。13 个内置插件默认启用，已保存的显式关闭配置继续生效。响应 config 已脱敏，禁止返回敏感键名。
+      responses:
+        '200':
+          description: 插件列表与 Sidecar 兼容性信息
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [plugins, sidecar_compat]
+                        properties:
+                          plugins:
+                            type: array
+                            items: { $ref: '#/components/schemas/AgentPluginView' }
+                          sidecar_compat:
+                            type: object
+                            properties:
+                              min_version: { type: string }
+                              protocol: { type: string }
+        '403': { description: 权限不足 }
+        '503': { description: 插件设置服务未初始化 }
+  /api/agent/plugins/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateAgentPlugin
+      summary: 更新内置插件启停与非密配置（CAS 乐观锁）
+      description: 需要平台权限 agent.settings.manage。tool-search 与 SidecarSettings.EnableToolSearch 双向同步。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+                config: { type: object, additionalProperties: true, description: 非密配置，序列化后上限 16 KiB }
+                expected_revision: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '200':
+          description: 更新后的插件视图
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentPluginView' }
+        '400': { description: 参数无效或包含禁止存储的敏感键名 }
+        '403': { description: 权限不足 }
+        '404': { description: 插件不存在 }
+        '409': { description: 版本冲突（plugin_revision_conflict）或锁定核心插件禁止关闭（plugin_locked） }
+  /api/agent/sessions/{id}/log-exports/{refId}/download:
+    get:
+      operationId: downloadAgentLogExport
+      summary: 下载会话的日志快照
+      description: 需要 agent.chat、会话归属和当前日志读取权限。只接受 log_export 类型的快照。浏览器可使用绑定本次下载的 30 秒一次性票据。
+      security:
+        - BearerAuth: []
+        - DownloadTicket: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: 会话 ID }
+        - { name: refId, in: path, required: true, schema: { type: string }, description: 工具返回的 ref_id }
+      responses:
+        '200': { $ref: '#/components/responses/LogExportAttachment' }
+        '400': { description: 无效的会话或归档参数 }
+        '401': { description: 身份凭证或票据无效 }
+        '403': { description: 会话归属、归档类型、脱敏策略或日志权限不符 }
+        '404': { description: 未找到归档 }
+        '410': { description: 会话或快照已失效 }
+        '500': { description: 归档读取失败 }
+        '503': { description: 归档存储暂时不可用 }
+        '504': { description: 读取归档超时 }
+  /api/k8s/logs/export:
+    get:
+      operationId: exportUnifiedLogs
+      summary: 按查询条件或知微台实时导出引用下载统一日志
+      description: 重新校验日志查询权限。实时引用与用户、集群绑定，有效期为 7 天，保存的时间窗、查询、格式和脱敏要求优先于请求参数。
+      security:
+        - BearerAuth: []
+        - DownloadTicket: []
+      parameters:
+        - { name: cluster, in: query, schema: { type: string }, description: 使用实时引用时必填 }
+        - { name: q, in: query, schema: { type: string }, description: '日志 DSL 或以 @kubea-live-v1: 开头的实时引用' }
+        - { name: start, in: query, schema: { type: string, format: date-time } }
+        - { name: end, in: query, schema: { type: string, format: date-time } }
+        - { name: format, in: query, schema: { type: string, enum: [txt, log, csv, jsonl], default: txt } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: asc } }
+        - { name: limit, in: query, schema: { type: integer, default: 10000, maximum: 100000 } }
+        - { name: fields, in: query, schema: { type: string }, description: 逗号分隔的列名 }
+        - { name: filename, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/LogExportAttachment' }
+        '400': { description: 导出参数或查询无效 }
+        '401': { description: 身份凭证或票据无效 }
+        '403': { description: 用户、集群或当前日志权限不符 }
+        '410': { description: 实时引用过期或不存在 }
+        '500': { description: 日志服务未初始化 }
+        '503': { description: 实时引用存储暂时不可用 }
+  /api/agent/capabilities:
+    get:
+      operationId: getAgentCapabilities
+      summary: 获取创建会话前的 AI 能力
+      description: 需要 agent.chat。按当前用户和目标集群计算有效权限，返回 session_id 为 default 的虚拟会话。
+      parameters:
+        - { name: cluster, in: query, schema: { type: string }, description: 目标集群 }
+      responses:
+        '200': { $ref: '#/components/responses/AgentCapabilities' }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 缺少 agent.chat 权限 }
+        '500': { description: 读取 AI 能力失败 }
+        '503': { description: AI 服务未启用 }
+  /api/agent/sessions/{id}/capabilities:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getAgentSessionCapabilities
+      summary: 获取会话权限、斜杠命令与用户可见插件
+      description: 需要 agent.chat 与目标会话读取权限。虚拟会话 ID default、new、_default 无需读取已有会话。
+      parameters:
+        - { name: cluster, in: query, schema: { type: string }, description: 目标集群，缺省或为空时沿用会话来源集群 }
+      responses:
+        '200': { $ref: '#/components/responses/AgentCapabilities' }
+        '401': { description: 未登录或凭证失效 }
+        '403': { description: 无权读取会话 }
+        '404': { description: 会话不存在 }
+        '500': { description: 读取会话能力失败 }
+        '503': { description: AI 服务未启用 }
+  /api/agent/sessions/{id}/commands:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: executeAgentSessionCommand
+      summary: 执行或转发会话斜杠命令
+      description: 需要 agent.chat 与目标会话变更权限。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [command]
+              properties:
+                command:
+                  type: string
+                  enum: [/context, /cost, /tools, /compact, /agents, /review, /memory, /tree, /checkpoint, /rewind, /watch]
+                args: { type: string }
+                request_id: { type: string }
+      responses:
+        '200':
+          description: 命令执行结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          session_id: { type: string }
+                          command: { type: string }
+                          request_id: { type: string }
+                          handled_by: { type: string, enum: [go, sidecar] }
+                          summary: { type: string }
+                          data: {}
+        '400': { description: 不支持的命令或命令未启用 }
+        '403': { description: 无权操作会话 }
+        '404': { description: 会话不存在 }
+        '502': { description: 转发 Sidecar 执行失败 }
+  /api/agent/sessions/{id}/archives/recall:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: recallAgentSessionArchive
+      summary: 受限读取会话受管归档输出
+      description: 需要 agent.chat 与目标会话读取权限。单次返回正文上限 8192 字节，绝不返回存储路径或对象 URL。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ref_id]
+              properties:
+                ref_id: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$' }
+                keyword: { type: string }
+                offset: { type: integer, minimum: 0 }
+                limit: { type: integer, minimum: 1, maximum: 8192, default: 4096 }
+      responses:
+        '200':
+          description: 受限归档正文片段与元数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          ref_id: { type: string }
+                          source_tool: { type: string }
+                          kind: { type: string }
+                          content: { type: string }
+                          offset: { type: integer }
+                          next_offset: { type: [integer, 'null'] }
+                          returned_bytes: { type: integer }
+                          total_bytes: { type: integer }
+                          source_truncated: { type: boolean }
+                          sha256: { type: string }
+                          expires_at: { type: string, format: date-time }
+        '400': { description: 参数无效 }
+        '403': { description: 无源工具读取权限 }
+        '404': { description: 归档不存在 }
+        '410': { description: 归档已过期、撤销或所属会话已删除 }
+        '413': { description: 超出单条或会话配额限制 }
+        '500': { description: 归档完整性校验失败 }
+  /api/agent/memory:
+    get:
+      operationId: getPlatformMemory
+      summary: 读取平台规范
+      description: 支持 agent.chat 或平台规范管理员。普通用户只见生效正文与版本，路径及文件列表为空。
+      responses:
+        '200':
+          description: 读取平台规范成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PlatformMemory' }
+        '403': { description: 缺少所需权限或本人身份 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memory/claude-md:
+    put:
+      operationId: updatePlatformMemory
+      summary: 写入或恢复平台规范
+      description: 需要平台级 agent.settings.manage 或 agent.skill.manage。按当前文件 revision 提交，清空须确认，下一轮生效。上一版不可用返回 409。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlatformMemoryUpdate' }
+      responses:
+        '200':
+          description: 写入或恢复平台规范成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PlatformMemory' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memory/file:
+    get:
+      operationId: getAgentMemoryFile
+      summary: 读取兼容记忆文件
+      description: 需要平台级 agent.settings.manage 或 agent.skill.manage。
+      parameters:
+        - { name: name, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 读取兼容记忆文件成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: object, properties: { content: { type: string } } }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '503': { description: 服务或存储暂不可用 }
+    put:
+      operationId: saveAgentMemoryFile
+      summary: 写入兼容记忆文件
+      description: 需要平台级 agent.settings.manage 或 agent.skill.manage。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentMemoryFileInput' }
+      responses:
+        '200':
+          description: 写入兼容记忆文件成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: 'null' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '503': { description: 服务或存储暂不可用 }
+    delete:
+      operationId: removeAgentMemoryFile
+      summary: 删除兼容记忆文件
+      description: 需要平台级 agent.settings.manage 或 agent.skill.manage。
+      parameters:
+        - { name: name, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 删除兼容记忆文件成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: 'null' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/sessions/{id}/memory:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateSessionMemoryPolicy
+      summary: 保存会话记忆开关
+      description: 需要 agent.chat 与会话访问权限。策略按本人和会话隔离，明确恢复后续轮次才能重新使用记忆。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionMemoryPolicyUpdate' }
+      responses:
+        '200':
+          description: 保存会话记忆开关成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SessionMemoryPolicy' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/personal:
+    get:
+      operationId: listPersonalMemories
+      summary: 查询本人记忆
+      description: 需要 agent.chat，仅限本人。status 为列表分组，含冲突的条目归入 conflict。
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [active, conflict, inactive, all] } }
+        - { name: kind, in: query, schema: { type: string, enum: [instruction, note] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: source_kind, in: query, schema: { type: string } }
+        - { name: cluster_scope, in: query, schema: { type: string } }
+        - { name: namespace_scope, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 查询本人记忆成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/PersonalMemory' } }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '503': { description: 服务或存储暂不可用 }
+    post:
+      operationId: createPersonalMemory
+      summary: 手动创建受保护的记忆
+      description: 需要 agent.chat，仅限本人。
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string }, description: 同一次操作重试使用相同的键 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePersonalMemory' }
+      responses:
+        '200':
+          description: 手动创建受保护的记忆成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PersonalMemory' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/personal/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: editPersonalMemory
+      summary: 编辑个人记忆
+      description: 需要 agent.chat，仅限本人。部分更新，不能通过请求自行指定来源或保护状态。
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string }, description: 同一次操作重试使用相同的键 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditPersonalMemory' }
+      responses:
+        '200':
+          description: 编辑个人记忆成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PersonalMemory' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+    delete:
+      operationId: deletePersonalMemory
+      summary: 永久删除个人记忆
+      description: 需要 agent.chat，仅限本人。清除修订与衍生副本，保留独立聊天原文。
+      parameters:
+        - { name: expected_revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: Idempotency-Key, in: header, schema: { type: string }, description: 同一次操作重试使用相同的键 }
+      responses:
+        '200':
+          description: 永久删除个人记忆成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: 'null' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/personal/{id}/revisions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listPersonalMemoryRevisions
+      summary: 查询记忆修订及证据摘要
+      description: 需要 agent.chat，仅限本人。按版本倒序，续页传上一页的最后一个版本号。
+      parameters:
+        - { name: before_revision, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }
+      responses:
+        '200':
+          description: 查询记忆修订及证据摘要成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/PersonalMemoryRevision' } }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/personal/{id}/rollback:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: rollbackPersonalMemory
+      summary: 从目标修订生成新版本
+      description: 需要 agent.chat，仅限本人。使用当前版本和操作参数，发生冲突需重新审阅。
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string }, description: 同一次操作重试使用相同的键 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryRollback' }
+      responses:
+        '200':
+          description: 从目标修订生成新版本成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PersonalMemory' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/personal/{id}/restore:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: restorePersonalMemory
+      summary: 恢复本人失效或归档的记忆
+      description: 需要 agent.chat，仅限本人。使用当前版本和操作参数，发生冲突需重新审阅。
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string }, description: 同一次操作重试使用相同的键 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryRestore' }
+      responses:
+        '200':
+          description: 恢复本人失效或归档的记忆成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PersonalMemory' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/personal/{id}/resolve-conflict:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: resolvePersonalMemoryConflict
+      summary: 裁决本人记忆的冲突
+      description: 需要 agent.chat，仅限本人。使用当前版本和操作参数，发生冲突需重新审阅。
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string }, description: 同一次操作重试使用相同的键 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryConflictDecision' }
+      responses:
+        '200':
+          description: 裁决本人记忆的冲突成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/PersonalMemory' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/memories/undo:
+    post:
+      operationId: undoTurnMemory
+      summary: 撤销本人最近一笔有效回合记忆变更
+      description: 需要 agent.chat 和匹配的回合、条目及当前版本。撤销 create 删除记忆，撤销 correct、extend、invalidate 恢复变更前的快照并生成新版本。旧 update 或缺乏依据的历史变更不可撤销。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id, turn_id, id, expected_revision]
+              properties:
+                session_id: { type: string, minLength: 1 }
+                turn_id: { type: string, minLength: 1 }
+                id: { type: string, minLength: 1 }
+                expected_revision: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: 已撤销当前变更，旧版保存项不再返回
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [undone]
+                        properties:
+                          undone: { type: boolean, const: true }
+        '400': { description: 缺失或无效的参数 }
+        '401': { description: 无法识别当前用户 }
+        '403': { description: 权限不足 }
+        '404': { description: 未找到本人对应的回合或记忆 }
+        '409': { description: 版本已更新、已处理或不支持撤销 }
+        '500': { description: 无法保存撤销结果 }
+        '503': { description: 记忆服务未初始化 }
+  /api/agent/experiences:
+    get:
+      operationId: listExperiences
+      summary: 查询团队排障经验
+      description: 需要 agent.chat 或 agent.settings.manage。普通用户仅查询本人或已发布经验，最多 200 条。
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [draft, published, quarantined, deprecated] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: cluster_scope, in: query, schema: { type: string } }
+        - { name: namespace_scope, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 查询团队排障经验成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/TroubleshootingExperience' } }
+        '403': { description: 缺少所需权限或本人身份 }
+        '500': { description: 经验读写失败 }
+        '503': { description: 服务或存储暂不可用 }
+    post:
+      operationId: proposeExperience
+      summary: 创建经验草稿
+      description: 需要 agent.chat 或 agent.settings.manage。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExperienceInput' }
+      responses:
+        '200':
+          description: 创建经验草稿成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TroubleshootingExperience' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '500': { description: 经验读写失败 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/experiences/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: editExperience
+      summary: 编辑团队经验
+      description: 需要 agent.chat 或 agent.settings.manage。普通作者仅能修改自己的草稿。已发布内容实质变更后重新审核。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditExperience' }
+      responses:
+        '200':
+          description: 编辑团队经验成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TroubleshootingExperience' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '500': { description: 经验读写失败 }
+        '503': { description: 服务或存储暂不可用 }
+    delete:
+      operationId: deleteExperience
+      summary: 删除团队经验
+      description: 需要 agent.chat 或 agent.settings.manage。普通作者仅能删除自己的草稿。
+      parameters:
+        - { name: expected_revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: 删除团队经验成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { type: 'null' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '500': { description: 经验读写失败 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/experiences/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: publishExperience
+      summary: 发布或复核团队经验
+      description: 需要平台级 agent.settings.manage。过期或隔离后重新核验，生成新的业务版本。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpectedMemoryRevision' }
+      responses:
+        '200':
+          description: 发布或复核团队经验成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TroubleshootingExperience' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '500': { description: 经验读写失败 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/experiences/{id}/deprecate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: deprecateExperience
+      summary: 废弃团队经验
+      description: 需要平台级 agent.settings.manage。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExpectedMemoryRevision' }
+      responses:
+        '200':
+          description: 废弃团队经验成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TroubleshootingExperience' }
+        '400': { description: 参数或请求版本无效 }
+        '403': { description: 缺少所需权限或本人身份 }
+        '404': { description: 记录不存在或不属于本人 }
+        '409': { description: 版本或状态冲突，请刷新后重新核对 }
+        '500': { description: 经验读写失败 }
+        '503': { description: 服务或存储暂不可用 }
+  /api/agent/experiences/{id}/quarantine:
+    post:
+      operationId: quarantineExperience
+      summary: 隔离排障经验
+      description: 需要 agent.settings.manage。隔离后不参与召回，可通过发布接口重新发布。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision, reason]
+              properties:
+                expected_revision: { type: integer, format: int64, minimum: 1 }
+                reason: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: 已隔离的排障经验
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TroubleshootingExperience' }
+        '400': { description: 必须提供正版本和非空隔离理由 }
+        '403': { description: 权限不足 }
+        '404': { description: 排障经验不存在 }
+        '409': { description: 版本或状态冲突 }
+        '500': { description: 保存失败 }
+        '503': { description: 记忆服务未初始化 }
+  /api/agent/experiences/{id}/reference:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: recordExperienceReference
+      summary: 幂等记录排障经验显式引用事件
+      description: 需要 agent.chat。回合反馈提供可读会话、本人回合和召回版本。独立手动引用用 turn_id 作为稳定操作 ID 并提交已审阅版本。仅有效 cite 和 adopt 首次续期 90 天，业务 revision 不变。以 renewed 为准。irrelevant 不计命中。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expected_revision: { type: integer, format: int64, minimum: 1, description: 被审阅的经验版本，回合反馈可由召回记录核对 }
+                session_id: { type: string, maxLength: 64 }
+                turn_id: { type: string, maxLength: 128, description: 回合 ID 或独立手动操作的唯一 ID。重试复用原 ID。 }
+                event_type: { type: string, enum: [explicit_reference, detail_read, cite, adopt, irrelevant], default: explicit_reference }
+      responses:
+        '200':
+          description: 引用记录结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          experience_id: { type: string }
+                          recorded: { type: boolean }
+                          renewed: { type: boolean, description: 本次操作实际续期 }
+        '400': { description: 请求体格式、字段类型或 event_type 无效 }
+        '403': { description: 无权引用该经验 }
+        '404': { description: 经验不存在或无本人召回记录 }
+        '409': { description: 版本、策略或状态冲突 }
+        '500': { description: 写入反馈失败 }
+        '503': { description: 存储或服务不可用 }
+  /api/agent/memories/dream/preference:
+    get:
+      operationId: getPersonalDreamPreference
+      summary: 查询本人记忆偏好
+      description: 需要 agent.chat。新增用户默认关闭自动记忆和定期整理。
+      responses:
+        '200':
+          description: 本人当前设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DreamPreferenceResponse' }
+        '403': { description: 权限不足 }
+        '500': { description: 无法读取设置 }
+        '503': { description: 服务未初始化 }
+    put:
+      operationId: setPersonalDreamPreference
+      summary: 局部更新本人记忆偏好
+      description: 需要 agent.chat。新字段须携带 expected_revision，至少更新一项开关。不能混用旧字段或通过旧开关授权新能力。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DreamPreferencePatch' }
+      responses:
+        '200':
+          description: 本人保存后的设置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DreamPreferenceResponse' }
+        '400': { description: 缺少有效字段或字段不是布尔值 }
+        '403': { description: 权限不足 }
+        '409': { description: 本人设置的版本已变化 }
+        '500': { description: 无法保存设置 }
+        '503': { description: 服务未初始化 }
+  /api/agent/memories/dream/run:
+    post:
+      operationId: runMemoryDream
+      summary: 手动触发记忆梦境整理
+      description: scope=system 需要平台权限 agent.settings.manage；scope=personal 需要 agent.chat 且仅限本人。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope]
+              properties:
+                scope: { type: string, enum: [system, personal] }
+                force: { type: boolean, default: false, description: 个人整理允许手动运行一次，只检查已保存的自动笔记 }
+                session_id: { not: {}, description: 此参数已停用，请求携带该字段时返回 400 }
+      responses:
+        '200':
+          description: 梦境整理执行记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MemoryDreamRun' }
+        '400': { description: scope 无效或请求携带已停用的 session_id }
+        '403': { description: 权限不足 }
+        '503': { description: 整理服务未初始化 }
+        '500': { description: 梦境整理全部或部分失败，已完成的处理保留，按执行记录核对 }
+  /api/agent/memories/dream/runs:
+    get:
+      operationId: listMemoryDreamRuns
+      summary: 查询记忆梦境整理执行历史
+      description: scope=system 需要 agent.settings.manage；scope=personal 需要 agent.chat 且仅限本人。
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [system, personal] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 30 } }
+      responses:
+        '200':
+          description: 梦境整理历史列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/MemoryDreamRun' }
+        '400': { description: scope 参数无效 }
+        '403': { description: 权限不足 }
+  /api/agent/sessions/{id}/tasks:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listSessionSubagentTasks
+      summary: 查看会话子代理 DAG 任务列表
+      description: 需要 agent.chat 与目标会话读取权限。
+      parameters:
+        - { name: turn_id, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: 子代理任务列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/SubagentTaskRecord' }
+        '403': { description: 无权读取会话 }
+        '404': { description: 会话不存在 }
+  /api/agent/sessions/{id}/reviews:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listSessionEvidenceReviews
+      summary: 查看会话证据核验评审列表
+      description: 需要 agent.chat 与目标会话读取权限。
+      parameters:
+        - { name: turn_id, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: 证据核验评审列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/EvidenceReviewRecord' }
+        '403': { description: 无权读取会话 }
+        '404': { description: 会话不存在 }
+  /api/agent/sessions/{id}/tree:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getSessionTree
+      summary: 获取个人 Pi 会话的树状节点与活跃分支头
+      description: 需要 agent.chat 与会话本人所有权；旧版 Claude 会话返回 409 legacy_session_readonly，系统会话返回 409 system_session_use_fork。
+      responses:
+        '200':
+          description: 会话树与活跃祖先链
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SessionTreeResponse' }
+        '403': { description: 无权操作其他用户的会话树 }
+        '404': { description: 会话不存在（session_not_found） }
+        '409': { description: 不支持的会话类型（legacy_session_readonly 或 system_session_use_fork） }
+  /api/agent/sessions/{id}/branch:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: branchSession
+      summary: 分叉或切换个人 Pi 会话分支头
+      description: fork 克隆祖先链至新会话；switch 仅在 PostgreSQL 事务模式下按 expected_leaf 与 revision 原子切换。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, entry_id]
+              properties:
+                mode: { type: string, enum: [fork, switch] }
+                entry_id: { type: string, minLength: 1 }
+                expected_leaf: { type: string }
+                revision: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { description: 参数无效（branch_validation_error）或截断工具调用批次（tool_batch_split） }
+        '403': { description: 无权操作其他用户的会话树 }
+        '404': { description: 会话不存在（session_not_found） }
+        '409': { description: 活跃回合冲突（turn_active）、CAS 冲突（branch_conflict）、非 PG 模式（switch_requires_pg）或会话类型不支持 }
+  /api/agent/sessions/{id}/checkpoints:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listSessionCheckpoints
+      summary: 列出工作区文件快照
+      description: 需要 agent.chat 与目标会话读取权限。单会话最多保留 30 个快照且累计上限 256 MiB。
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 30 } }
+      responses:
+        '200':
+          description: 工作区快照列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/WorkspaceCheckpointRecord' }
+        '403': { description: 无权读取会话 }
+        '404': { description: 会话不存在 }
+    post:
+      operationId: createSessionCheckpoint
+      summary: 显式创建工作区文件快照
+      description: 需要 agent.chat 与目标会话变更权限。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entry_id: { type: string }
+                source_tool: { type: string }
+                partial: { type: boolean }
+                manifest: { type: array, items: { type: object } }
+                skipped: { type: array, items: {} }
+                total_bytes: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '200':
+          description: 新创建的快照记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/WorkspaceCheckpointRecord' }
+        '400': { description: 参数无效 }
+        '403': { description: 无权操作会话 }
+        '404': { description: 会话不存在 }
+        '413': { description: 快照体积超过 256 MiB 上限（checkpoint_quota_exceeded） }
+  /api/agent/sessions/{id}/checkpoints/{cid}/diff:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: cid, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: diffSessionCheckpoint
+      summary: 预览工作区快照与当前目录差异（含敏感内容脱敏）
+      description: 需要 agent.chat 与目标会话读取权限。
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paths: { type: array, items: { type: string } }
+      responses:
+        '200':
+          description: 脱敏后的差异预览与基线 expected_hashes
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          checkpoint_id: { type: string }
+                          session_id: { type: string }
+                          files: { type: array, items: { type: object } }
+                          expected_hashes: { type: object, additionalProperties: { type: string } }
+                          skipped: { type: array, items: {} }
+                          partial: { type: boolean }
+                          redacted: { type: boolean }
+                          notice: { type: string }
+        '403': { description: 无权读取会话 }
+        '404': { description: 会话或快照不存在 }
+  /api/agent/sessions/{id}/checkpoints/{cid}/restore:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: cid, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: restoreSessionCheckpoint
+      summary: 恢复工作区文件快照
+      description: 需要 agent.chat 与目标会话变更权限。仅恢复会话工作区文件，已执行的外部 K8s/SSH/通知等操作不会回滚（external_ops_not_rolled_back=true）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm, expected_hashes]
+              properties:
+                confirm: { type: boolean, const: true }
+                expected_hashes: { type: object, minProperties: 1, additionalProperties: { type: string }, description: 已删除文件传空字符串 }
+                paths: { type: array, items: { type: string } }
+      responses:
+        '200':
+          description: 工作区快照恢复结果与保护快照
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [checkpoint_id, session_id, restored_paths, external_ops_not_rolled_back, notice]
+                        properties:
+                          checkpoint_id: { type: string }
+                          session_id: { type: string }
+                          restored_paths: { type: array, items: { type: string } }
+                          pre_restore_checkpoint: { $ref: '#/components/schemas/WorkspaceCheckpointRecord' }
+                          external_ops_not_rolled_back: { type: boolean, const: true }
+                          notice: { type: string }
+        '400': { description: 未确认（confirm_required）或缺少 expected_hashes（expected_hashes_required） }
+        '403': { description: 快照归属不匹配 }
+        '404': { description: 会话或快照不存在 }
+        '409': { description: 存在活跃回合（turn_active）或文件哈希冲突 }
+  /api/agent/sessions/{id}/watches:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: listSessionWatches
+      summary: 列出个人会话的有界 /watch 只读监测任务
+      description: 需要 agent.chat 且仅限会话创建者本人。
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        '200':
+          description: 监测任务列表与轮次明细
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/SessionWatchView' }
+        '403': { description: 非创建者或系统会话（watch_forbidden） }
+        '404': { description: 会话不存在 }
+    post:
+      operationId: createSessionWatch
+      summary: 创建有界只读 /watch 监测任务
+      description: 需要 agent.chat 且仅限个人会话创建者。执行轮次仅开放 24 个只读诊断工具，单用户活跃上限 10 个，最长存活 24 小时。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: { type: string, minLength: 1, maxLength: 4000 }
+                interval_sec: { type: integer, minimum: 30, maximum: 3600, default: 120 }
+                max_rounds: { type: integer, minimum: 1, maximum: 20, default: 5 }
+                max_cost_usd: { type: number, minimum: 0 }
+                expires_at: { type: string, format: date-time }
+                duration_sec: { type: integer, minimum: 1, maximum: 86400 }
+                stop_condition: { type: string, maxLength: 1000 }
+      responses:
+        '200':
+          description: 创建的监测任务视图
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SessionWatchView' }
+        '400': { description: 参数无效（watch_validation_error） }
+        '403': { description: 非创建者或系统会话（watch_forbidden） }
+        '404': { description: 会话不存在 }
+        '429': { description: 活跃监测任务已达上限（watch_limit_reached） }
+  /api/agent/sessions/{id}/watches/{wid}/cancel:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: wid, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: cancelSessionWatch
+      summary: 幂等取消 /watch 监测任务
+      description: 需要 agent.chat 且仅限会话创建者本人。
+      responses:
+        '200':
+          description: 取消后的监测任务视图
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/SessionWatchView' }
+        '403': { description: 非创建者或系统会话（watch_forbidden） }
+        '404': { description: 会话或监测任务不存在 }
+  /api/agent/external-mcp-servers:
+    get:
+      operationId: listExternalMCPServers
+      summary: 查询已登记的受管外部 MCP 服务器
+      description: 需要平台权限 agent.settings.manage。仅暴露 has_secret，绝不回显明文或密文凭据。
+      responses:
+        '200':
+          description: 外部 MCP 服务器列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [servers]
+                        properties:
+                          servers:
+                            type: array
+                            items: { $ref: '#/components/schemas/ExternalMCPServerView' }
+        '403': { description: 权限不足 }
+    post:
+      operationId: createExternalMCPServer
+      summary: 注册受管外部 MCP 服务器
+      description: "需要平台权限 agent.settings.manage。auth_secret 经 enc:v2: 加密存储；stdio 仅允许白名单 command_template_id。"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExternalMCPServerWrite' }
+      responses:
+        '200':
+          description: 已注册的外部 MCP 服务器视图
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ExternalMCPServerView' }
+        '400': { description: 参数无效或非法命令模板 }
+        '403': { description: 权限不足 }
+        '409': { description: 名称冲突 }
+  /api/agent/external-mcp-servers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateExternalMCPServer
+      summary: 更新受管外部 MCP 服务器配置（CAS 乐观锁）
+      description: 需要平台权限 agent.settings.manage。catalog_schema_sha256 变更时自动清空 approved_readonly_tools。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ExternalMCPServerWrite'
+                - type: object
+                  properties:
+                    expected_revision: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200':
+          description: 更新后的外部 MCP 服务器视图
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/ExternalMCPServerView' }
+        '400': { description: 参数无效 }
+        '403': { description: 权限不足 }
+        '404': { description: 服务器不存在 }
+        '409': { description: expected_revision 版本冲突 }
+  /api/agent/session/detail:
+    get:
+      operationId: getAgentSessionDetail
+      summary: 获取知微台会话详情与消息历史
+      description: 需要 agent.chat 和目标会话的读取权限。历史读取失败时仍可能返回 200 和会话元数据，请检查 history_error 和截断标记。
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 会话元数据、消息历史与读取状态
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [session, messages]
+                        properties:
+                          session: { type: object }
+                          memory_disabled: { type: boolean, description: 当前登录用户在此会话的停用状态 }
+                          policy_revision: { type: integer, format: int64, description: 修改会话开关时使用的当前版本 }
+                          turn_memory_recalls:
+                            type: object
+                            description: 以 turn_id 为键。共享会话不提供个人记忆。没有可见记录时可省略。
+                            additionalProperties: { $ref: '#/components/schemas/TurnMemoryRecord' }
+                          prompt_suggestion:
+                            type: object
+                            description: 按 (session_id, user_id) 隔离的 30 分钟 TTL 临时回合后输入建议；无有效建议时省略。
+                            required: [session_id, turn_id, suggestion]
+                            properties:
+                              session_id: { type: string }
+                              turn_id: { type: string }
+                              suggestion: { type: string }
+                          messages:
+                            type: array
+                            items: { $ref: '#/components/schemas/AgentHistoryMessage' }
+                          status: { type: string }
+                          history_error: { type: string }
+                          truncated: { type: boolean }
+                          messages_truncated: { type: boolean }
+                          corrupt_lines: { type: integer }
+        '403': { description: 无权读取会话 }
+        '404': { description: 会话不存在 }
+        '503': { description: 智能诊断未启用或供应商存储未初始化 }
+  /api/k8s/dump/records:
+    get:
+      operationId: listDumpRecords
+      summary: 查询可见的 Dump 记录
+      description: 需要 oom.read 权限。
+      parameters:
+        - { in: query, name: cluster, schema: { type: string } }
+        - { in: query, name: namespace, schema: { type: string } }
+        - { in: query, name: service_name, schema: { type: string } }
+      responses:
+        '200':
+          description: 返回授权范围内的记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/DumpRecord' }
+        '403': { description: 权限不足 }
+  /api/k8s/dump/status:
+    get:
+      operationId: getDumpStatus
+      summary: 查询 Dump 任务状态
+      description: 需要 oom.read 权限。
+      parameters:
+        - { in: query, name: cluster, schema: { type: string } }
+        - { in: query, name: dump_id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 返回任务详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/DumpRecord' }
+        '400': { description: 缺少 dump_id }
+        '403': { description: 权限不足或集群不匹配 }
+        '404': { description: 任务不存在 }
+  /api/alerts/silences:
+    get:
+      operationId: listSilences
+      summary: 列出静默
+      description: 需要 alert.read 权限。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { description: 权限不足 }
+    post:
+      operationId: createSilence
+      summary: 创建或更新静默
+      description: 需要 alert.write 权限。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SilenceWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { description: 权限不足 }
+  /api/alerts/silences/service-targets:
+    get:
+      operationId: listServiceSilenceTargets
+      summary: 获取服务静默候选目标列表
+      description: 需要 alert.read 权限。聚合 K8s Deployment、Nacos 服务映射（仅默认集群）与活跃告警；K8s 与 Nacos 来源只包含调用者持有 workload.read 的命名空间。
+      parameters:
+        - name: cluster
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { description: 权限不足 }
+  /api/alerts/silences/preview:
+    post:
+      operationId: previewSilence
+      summary: 预览匹配的告警
+      description: 需要 alert.write 权限。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Matchers' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { description: 权限不足 }
+  /api/alerts/silences/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      operationId: updateSilence
+      summary: 更新静默
+      description: 需要 alert.write 权限。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SilenceWrite' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { description: 权限不足 }
+    delete:
+      operationId: deleteSilence
+      summary: 提前解除静默
+      description: 需要 alert.write 权限。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '403': { description: 权限不足 }
+components:
+  securitySchemes:
+    DownloadTicket:
+      type: apiKey
+      in: query
+      name: ticket
+    BearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    AuditSource:
+      name: source
+      in: query
+      description: 互斥来源，优先识别系统身份，再识别 AI 操作，其余归为人工。未知值忽略。
+      schema: { type: string, enum: [human, ai, system] }
+    AuditActor: { name: actor, in: query, schema: { type: string } }
+    AuditActorType: { name: actor_type, in: query, schema: { type: string }, example: human_via_ai }
+    AuditViaAgent:
+      name: via_agent
+      in: query
+      description: 按是否经由 AI 操作筛选，布尔文本忽略大小写，未知值忽略。
+      schema: { type: string, enum: ['true', 'false', '1', '0'] }
+    AuditSessionID: { name: session_id, in: query, schema: { type: string } }
+    AuditTurnID: { name: turn_id, in: query, schema: { type: string } }
+    AuditToolUseID: { name: tool_use_id, in: query, schema: { type: string } }
+    AuditKeyword: { name: keyword, in: query, schema: { type: string } }
+    AuditPage: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    AuditPageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+  responses:
+    UserBindings:
+      description: 用户绑定列表，多命名空间绑定按命名空间展开。
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiEnvelope'
+              - type: object
+                properties:
+                  data:
+                    type: object
+                    required: [total, items]
+                    properties:
+                      total: { type: integer }
+                      items: { type: array, items: { $ref: '#/components/schemas/RoleBindingDTO' } }
+    AgentCapabilities:
+      description: 斜杠命令、插件摘要和当前目标集群的有效权限
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiEnvelope'
+              - type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AgentSessionCapabilitiesResponse' }
+    LogExportAttachment:
+      description: 日志附件流
+      headers:
+        Content-Disposition:
+          schema: { type: string }
+      content:
+        text/plain:
+          schema: { type: string, format: binary }
+        text/csv:
+          schema: { type: string, format: binary }
+        application/x-ndjson:
+          schema: { type: string, format: binary }
+    AgentChatStream:
+      description: |
+        SSE 流包含回合、模型、工具、队列和终态事件。业务错误也可通过 error 事件返回。
+        memory_recalled 与 memory_saved 的 data 包含 session_id、turn_id、items，对应 TurnMemoryRecord 的 recalls 和 saved。
+        实时与重放均仅向回合操作者提供个人召回和保存项，其他参与者仅可见团队经验。
+        queue_update 的 data 包含 steering 和 follow_up 两个字符串数组，表示当前待处理的全部消息。
+        Pi 消费一条消息时另附 consumed（该条用户文本）和 turn_id（所属回合）。入队和旧版回放可省略这两个字段。
+        末答达到长度上限时返回 error，code 为 output_truncated。回放出现 buffer_overflow 后需要核实完整历史。
+      content:
+        text/event-stream:
+          schema: { type: string }
+          example: |
+            event: queue_update
+            data: {"steering":[],"follow_up":[],"consumed":"只列出异常实例","turn_id":"t1"}
+
+    Success:
+      description: 请求成功
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiEnvelope' }
+  schemas:
+    AgentSessionCapabilitiesResponse:
+      type: object
+      required:
+        - session_id
+        - slash_commands
+        - plugins
+        - allowed_permission_modes
+        - allow_platform_shell
+        - has_write_tools
+        - allowed_mcp_tools
+        - authorized_namespaces
+        - all_namespaces
+        - host_exec_policy
+        - host_exec_tier0_policy
+      properties:
+        session_id: { type: string }
+        slash_commands:
+          type: array
+          items:
+            type: object
+            required: [name, usage, description, available]
+            properties:
+              name: { type: string }
+              usage: { type: string }
+              description: { type: string }
+              available: { type: boolean }
+        plugins:
+          type: array
+          items:
+            type: object
+            required: [plugin_id, display_name, category, description, enabled, slash_commands]
+            properties:
+              plugin_id: { type: string }
+              display_name: { type: string }
+              category: { type: string }
+              description: { type: string }
+              enabled: { type: boolean }
+              slash_commands: { type: array, items: { type: string } }
+        effective_role_summary: { type: string }
+        allowed_permission_modes:
+          type: array
+          items: { type: string, enum: [plan, default, auto, bypassPermissions] }
+        allow_platform_shell: { type: boolean }
+        has_write_tools: { type: boolean }
+        allowed_mcp_tools: { type: array, items: { type: string } }
+        authorized_namespaces: { type: array, items: { type: string } }
+        all_namespaces: { type: boolean }
+        host_exec_policy: { type: string, enum: [none, readonly, operate] }
+        host_exec_tier0_policy: { type: string, enum: [auto_approve, session_once, always_ask] }
+    AuditAttribution:
+      type: object
+      required: [ts]
+      properties:
+        ts: { type: string }
+        user_id: { type: string }
+        actor: { type: string }
+        actor_type: { type: string }
+        via_agent: { type: boolean }
+        session_id: { type: string }
+        turn_id: { type: string }
+        tool_use_id: { type: string }
+        duration_ms: { type: integer, format: int64 }
+    PlatformAuditEntry:
+      allOf:
+        - $ref: '#/components/schemas/AuditAttribution'
+        - type: object
+          required: [actor, client_ip, method, path, action, status, duration_ms]
+          properties:
+            tool_name: { type: string }
+            client_ip: { type: string }
+            method: { type: string }
+            path: { type: string }
+            action: { type: string }
+            cluster: { type: string }
+            kind: { type: string }
+            namespace: { type: string }
+            name: { type: string }
+            status: { type: integer }
+    AgentAuditEntry:
+      allOf:
+        - $ref: '#/components/schemas/AuditAttribution'
+        - type: object
+          required: [session_id, tool_name]
+          properties:
+            audit_event_id: { type: string }
+            sdk_session_id: { type: string }
+            parent_tool_use_id: { type: string }
+            source_ip: { type: string }
+            cluster: { type: string }
+            target_kind: { type: string }
+            target_namespace: { type: string }
+            target_name: { type: string }
+            tool_name: { type: string }
+            tool_input: {}
+            is_error: { type: boolean }
+            decision: { type: string }
+            reason: { type: string }
+    HostAuditEntry:
+      allOf:
+        - $ref: '#/components/schemas/AuditAttribution'
+        - type: object
+          required: [id, actor, host_id, host_name, host_ip, ssh_user, action, command, risk_level]
+          properties:
+            id: { type: string }
+            client_ip: { type: string }
+            host_id: { type: string }
+            host_name: { type: string }
+            host_ip: { type: string }
+            ssh_user: { type: string }
+            action: { type: string }
+            command: { type: string }
+            risk_level: { type: string }
+            risk_tier: { type: string }
+            approval_mode: { type: string }
+            exit_code: { type: integer }
+    HostScopeValues:
+      type: array
+      maxItems: 500
+      description: 单项去除首尾空白后最多 128 字节，禁止通配符 *，空值忽略并去重。
+      items: { type: string, not: { const: '*' } }
+    HostScope:
+      type: object
+      description: 仅平台级绑定可设置非空范围。任一列表命中即可，控制面节点需显式允许。
+      properties:
+        all_hosts: { type: boolean, default: false }
+        host_ids: { $ref: '#/components/schemas/HostScopeValues' }
+        groups: { $ref: '#/components/schemas/HostScopeValues' }
+        tags: { $ref: '#/components/schemas/HostScopeValues' }
+        clusters: { $ref: '#/components/schemas/HostScopeValues' }
+        allow_control_plane: { type: boolean, default: false }
+    UserBindingInput:
+      type: object
+      description: scope_type 默认取角色层级。集群与命名空间绑定需指定 cluster，命名空间绑定还须指定命名空间或启用 all_namespaces。
+      anyOf:
+        - required: [role_id]
+        - required: [role_code]
+      properties:
+        role_id: { type: string }
+        role_code: { type: string }
+        scope_type: { type: string, enum: [platform, cluster, namespace] }
+        cluster: { type: string }
+        namespace: { type: string }
+        namespaces: { type: array, items: { type: string } }
+        all_namespaces: { type: boolean }
+        host_scope: { $ref: '#/components/schemas/HostScope' }
+    RoleBindingDTO:
+      type: object
+      required: [id, role_id, role_code, role_name, scope_type, namespaces, all_namespaces]
+      properties:
+        id: { type: string }
+        binding_id: { type: string }
+        user_id: { type: string }
+        role_id: { type: string }
+        role_code: { type: string }
+        role_name: { type: string }
+        scope_type: { type: string, enum: [platform, cluster, namespace] }
+        cluster: { type: string }
+        namespace: { type: string }
+        namespaces: { type: array, items: { type: string } }
+        all_namespaces: { type: boolean }
+        host_scope: { $ref: '#/components/schemas/HostScope' }
+        created_at: { type: string, format: date-time }
+    AuthMeDTO:
+      type: object
+      required: [user, is_super_admin, platform_permissions, cluster_grants, roles, breakglass]
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string }
+            username: { type: string }
+            display_name: { type: string }
+            email: { type: string }
+            status: { type: string, enum: [active, disabled, locked] }
+            is_super_admin: { type: boolean }
+            must_change_password: { type: boolean }
+            token_version: { type: integer, format: int64 }
+            last_login_at: { type: string, format: date-time }
+            last_login_ip: { type: string }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            is_builtin: { type: boolean }
+            roles: { type: array, items: { $ref: '#/components/schemas/RoleBindingDTO' } }
+            bindings_count: { type: integer }
+        is_super_admin: { type: boolean }
+        platform_permissions: { type: array, items: { type: string } }
+        cluster_grants:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              cluster_permissions: { type: array, items: { type: string } }
+              all_namespaces: { type: boolean }
+              all_namespace_permissions: { type: array, items: { type: string } }
+              namespace_permissions:
+                type: object
+                additionalProperties: { type: array, items: { type: string } }
+        roles: { type: array, items: { $ref: '#/components/schemas/RoleBindingDTO' } }
+        host_scopes: { type: array, items: { $ref: '#/components/schemas/HostScope' } }
+        breakglass: { type: boolean }
+    AgentHistoryMessage:
+      type: object
+      properties:
+        role: { type: string }
+        turn_id: { type: string }
+        text: { type: string, description: Pi 用户消息保留用户正文和附件说明，去除自动注入的上下文前缀。 }
+        tools: { type: array, items: { type: object } }
+        stop_reason:
+          type: string
+          enum: [stop, error, aborted, length, toolUse]
+          description: Pi 助手消息对应的模型调用结束原因，取自持久化的 stopReason。缺失或未知时省略。单凭该值无法确认回合已发出 SSE done。
+    DumpRecord:
+      type: object
+      properties:
+        id: { type: string }
+        cluster: { type: string }
+        namespace: { type: string }
+        pod_name: { type: string }
+        pod_uid: { type: string }
+        container_name: { type: string }
+        service_name: { type: string }
+        node_name: { type: string }
+        dump_type: { type: string, enum: [manual, auto] }
+        status: { type: string, enum: [pending, dumping, uploading, completed, failed] }
+        file_name: { type: string }
+        object_name: { type: string }
+        file_size: { type: integer, format: int64 }
+        download_url: { type: string, description: 仅已完成且允许下载时可能非空 }
+        error_message: { type: string, description: 失败摘要，其他状态为空字符串 }
+        failure_stage:
+          type: string
+          enum: [client, isolation, pid, attach, jmap, native, write, validation, copy, upload, owner, execution, unknown]
+        failure_code:
+          type: string
+          description: 仅失败时下发。退出码 137 仅表示进程被强制终止。
+          examples: [attach_unresponsive, killed_137, timeout, owner_lost, unknown]
+        occurred_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+    ApiEnvelope:
+      type: object
+      properties:
+        msg: { type: string }
+        data: {}
+    Matchers:
+      type: object
+      required: [matchers]
+      properties:
+        matchers:
+          type: array
+          minItems: 1
+          description: >-
+            普通条件取交集。服务静默仅允许精确 cluster 和 @service_v2 两个匹配器，cluster 按 SameRBACCluster 归一化比较
+            （默认集群下空串与默认集群名互通，显式其他集群严格隔离）。@service_v2 的值为 JSON 字符串，包含
+            application、namespace、deployment 及必填的 scopes（仅支持 sla_interface、sla_service、app_metrics、workload；
+            省略、空数组 []、未知值或重复值返回 400）。旧格式 @service 仍受支持：不接受 scopes，cluster 逐字相等，
+            固定覆盖 sla_service、app_metrics、workload，application、namespace、deployment 均必填。
+            启用 sla_interface/sla_service/app_metrics 任一项时 application 须非空且无首尾空白；
+            启用 workload 时 namespace（DNS1123Label）与 deployment（DNS1123Subdomain）须非空且合法，
+            未启用的可选字段可为空但非空时仍须通过对应校验。
+            在集群一致且非空 namespace 不冲突前提下，仅评估已启用板块：
+            sla_interface 匹配 labels.alert_type=nginx_performance、labels.level=interface 且 trim(annotations.service)==application；
+            sla_service 匹配 labels.service==application 且 labels.instance==application；
+            app_metrics 匹配 labels.application==application；
+            workload 匹配 labels.namespace==namespace（非空）且 labels.deployment==deployment 或 pod 符合 Deployment 后缀。
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name: { type: string }
+              value: { type: string }
+              is_regex: { type: boolean, default: false }
+              is_equal: { type: boolean, default: false }
+          examples:
+            - - { name: cluster, value: '', is_equal: true }
+              - name: '@service_v2'
+                value: '{"application":"order-service","namespace":"default","deployment":"order-service","scopes":["sla_interface","sla_service"]}'
+                is_equal: true
+    SilenceWrite:
+      allOf:
+        - $ref: '#/components/schemas/Matchers'
+        - type: object
+          properties:
+            id: { type: string, description: POST 携带既有 ID 时更新 }
+            duration: { type: string, examples: [2h] }
+            starts_at: { type: string, format: date-time }
+            ends_at: { type: string, format: date-time }
+            created_by: { type: string }
+            comment: { type: string }
+    AgentPluginView:
+      type: object
+      properties:
+        plugin_id: { type: string }
+        display_name: { type: string }
+        description: { type: string }
+        category: { type: string }
+        default_enabled: { type: boolean, description: 内置默认值，实际开关以 enabled 为准 }
+        locked_enabled: { type: boolean }
+        user_visible: { type: boolean }
+        slash_commands: { type: array, items: { type: string } }
+        sidecar_min_version: { type: string }
+        allowed_config_keys: { type: array, items: { type: string } }
+        enabled: { type: boolean }
+        config: { type: object, additionalProperties: true }
+        revision: { type: integer, format: int64 }
+        updated_by: { type: string }
+        updated_at: { type: string, format: date-time }
+    ExpectedMemoryRevision:
+      type: object
+      required: [expected_revision]
+      properties:
+        expected_revision: { type: integer, format: int64, minimum: 1 }
+    SessionMemoryPolicyUpdate:
+      allOf:
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - type: object
+          required: [memory_disabled]
+          properties:
+            memory_disabled: { type: boolean }
+    SessionMemoryPolicy:
+      type: object
+      required: [memory_disabled, policy_revision]
+      properties:
+        memory_disabled: { type: boolean }
+        policy_revision: { type: integer, format: int64 }
+    PlatformMemory:
+      type: object
+      required: [revision, effective_revision, claude_md, degraded]
+      properties:
+        revision: { type: integer, format: int64, description: 管理员写入 CAS 版本，普通用户仅见生效版本 }
+        effective_revision: { type: integer, format: int64, description: 当前实际生效的版本 }
+        claude_md: { type: string }
+        degraded: { type: boolean }
+        warning: { type: string, description: 仅管理员可见 }
+        automatic_writes_paused: { type: boolean, description: 仅管理员可见，本实例是否暂停自动写入与整理 }
+        memory_statistics:
+          type: object
+          description: 仅管理员可见，当前进程累计的召回、变更和提炼用量，耗时单位为微秒
+          additionalProperties: { type: integer, format: int64, minimum: 0 }
+        previous_revision: { type: integer, format: int64, description: 仅管理员可见，0 表示无上一版 }
+        previous_claude_md: { type: string, description: 仅管理员可见 }
+        claude_md_path: { type: string }
+        memory_dir: { type: string }
+        files: { type: array, items: { type: object } }
+    PlatformMemoryUpdate:
+      allOf:
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - type: object
+          anyOf:
+            - required: [content]
+              properties:
+                restore_previous: { const: false }
+            - required: [restore_previous]
+              properties:
+                restore_previous: { const: true }
+                content: { not: {} }
+          properties:
+            content: { type: string, description: 完整 UTF-8 文本，最多 8192 字节 }
+            restore_previous: { type: boolean, default: false }
+            confirm_clear: { type: boolean, description: 结果为空或纯空白时必须明确传 true }
+    AgentMemoryFileInput:
+      type: object
+      required: [name, content]
+      properties:
+        name: { type: string }
+        content: { type: string }
+    PersonalMemoryContent:
+      type: object
+      properties:
+        kind: { type: string, enum: [instruction, note] }
+        title: { type: string }
+        content: { type: string }
+        tags: { type: array, items: { type: string } }
+        cluster_scope: { type: string }
+        namespace_scope: { type: string }
+        entity_key: { type: string }
+    PersonalMemory:
+      allOf:
+        - $ref: '#/components/schemas/PersonalMemoryContent'
+        - type: object
+          properties:
+            id: { type: string }
+            user_id: { type: string }
+            revision: { type: integer, format: int64 }
+            status: { type: string, enum: [active, invalidated, contested, archived] }
+            source_kind: { type: string }
+            source_session_id: { type: string }
+            source_turn_id: { type: string }
+            user_edited: { type: boolean }
+            confidence: { type: number }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            last_referenced_at: { type: string, format: date-time }
+            last_verified_at: { type: string, format: date-time }
+            valid_to: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            conflict_note:
+              type: object
+              properties:
+                proposed_action: { type: string }
+                proposed_title: { type: string }
+                proposed_content: { type: string }
+                proposed_tags: { type: array, items: { type: string } }
+                base_revision: { type: integer, format: int64 }
+                reason: { type: string }
+                evidence_summary: { type: string }
+                detected_at: { type: string, format: date-time }
+    PersonalMemoryRevision:
+      type: object
+      properties:
+        memory_id: { type: string }
+        revision: { type: integer, format: int64 }
+        parent_revision: { type: integer, format: int64 }
+        operation_id: { type: string }
+        actor_kind: { type: string }
+        op: { type: string }
+        before: { anyOf: [{ $ref: '#/components/schemas/PersonalMemory' }, { type: 'null' }] }
+        after: { anyOf: [{ $ref: '#/components/schemas/PersonalMemory' }, { type: 'null' }] }
+        reason: { type: string }
+        evidence_summary: { type: string }
+        session_id: { type: string }
+        turn_id: { type: string }
+        created_at: { type: string, format: date-time }
+    CreatePersonalMemory:
+      allOf:
+        - $ref: '#/components/schemas/PersonalMemoryContent'
+        - type: object
+          required: [kind, title, content]
+          properties:
+            operation_id: { type: string, description: 相同操作重试复用，优先于 Idempotency-Key }
+    EditPersonalMemory:
+      allOf:
+        - $ref: '#/components/schemas/PersonalMemoryContent'
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - type: object
+          properties:
+            operation_id: { type: string }
+    MemoryRollback:
+      allOf:
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - type: object
+          required: [target_revision]
+          properties:
+            target_revision: { type: integer, format: int64, minimum: 1 }
+            operation_id: { type: string }
+    MemoryRestore:
+      allOf:
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - type: object
+          required: [confirm_content]
+          properties:
+            confirm_content: { type: boolean, const: true }
+            expires_at: { type: string, format: date-time, description: 省略时默认确认后 90 天 }
+            operation_id: { type: string }
+    MemoryConflictDecision:
+      allOf:
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - type: object
+          required: [decision]
+          properties:
+            decision: { type: string, enum: [accept_proposed, keep_mine] }
+            operation_id: { type: string }
+    ExperienceInput:
+      type: object
+      properties:
+        title: { type: string }
+        category: { type: string }
+        symptoms: { type: string }
+        root_cause: { type: string }
+        resolution: { type: string }
+        verification_steps: { type: string }
+        applicability: { type: string }
+        cluster_scope: { type: string }
+        namespace_scope: { type: string }
+        tags: { type: array, items: { type: string } }
+    EditExperience:
+      allOf:
+        - $ref: '#/components/schemas/ExpectedMemoryRevision'
+        - $ref: '#/components/schemas/ExperienceInput'
+    TroubleshootingExperience:
+      allOf:
+        - $ref: '#/components/schemas/ExperienceInput'
+        - type: object
+          properties:
+            id: { type: string }
+            revision: { type: integer, format: int64 }
+            status: { type: string, enum: [draft, published, quarantined, deprecated] }
+            author_name: { type: string }
+            author_user_id: { type: string }
+            source_session_id: { type: string }
+            source_kind: { type: string }
+            confidence: { type: number }
+            hit_count: { type: integer }
+            irrelevant_count: { type: integer, description: 本版本累计的不相关反馈数 }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            last_referenced_at: { type: string, format: date-time }
+            verified_at: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            quarantined_at: { type: string, format: date-time }
+            quarantine_reason: { type: string }
+    TurnMemoryRecord:
+      type: object
+      required: [session_id, turn_id, recalls, saved]
+      properties:
+        session_id: { type: string }
+        turn_id: { type: string }
+        recalls:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              revision: { type: integer, format: int64 }
+              namespace_scope: { type: string }
+              layer: { type: string, enum: [personal, experience] }
+              reason: { type: string, description: 本轮召回依据 }
+              kind: { type: string }
+              title: { type: string }
+              category: { type: string }
+              cluster_scope: { type: string }
+              score: { type: number }
+              tags: { type: array, items: { type: string } }
+              verified_at: { type: string, format: date-time }
+              expires_at: { type: string, format: date-time }
+        saved:
+          type: array
+          items:
+            type: object
+            properties:
+              destination: { type: string, const: memory }
+              id: { type: string }
+              inbox_id: { type: string }
+              operation: { type: string, enum: [create, update, correct, extend, invalidate, conflict], description: 旧 update 和未标明操作的记录只读 }
+              kind: { type: string }
+              title: { type: string }
+              content: { type: string }
+              source_kind: { type: string }
+              confidence: { type: number }
+              revision: { type: integer, format: int64 }
+    DreamPreferencePatch:
+      type: object
+      oneOf:
+        - required: [expected_revision]
+          anyOf:
+            - required: [auto_memory_enabled]
+            - required: [hygiene_enabled]
+          properties:
+            dream_enabled: { not: {} }
+            memory_auto_write: { not: {} }
+            post_turn_extract_enabled: { not: {} }
+        - anyOf:
+            - required: [dream_enabled]
+            - required: [memory_auto_write]
+            - required: [post_turn_extract_enabled]
+          properties:
+            auto_memory_enabled: { not: {} }
+            hygiene_enabled: { not: {} }
+      properties:
+        expected_revision: { type: integer, format: int64, minimum: 1 }
+        auto_memory_enabled: { type: boolean }
+        hygiene_enabled: { type: boolean }
+        dream_enabled: { type: boolean, deprecated: true }
+        memory_auto_write: { type: boolean, deprecated: true }
+        post_turn_extract_enabled: { type: boolean, deprecated: true }
+    DreamPreference:
+      type: object
+      required: [auto_memory_enabled, hygiene_enabled, revision]
+      properties:
+        revision: { type: integer, format: int64, minimum: 1 }
+        auto_memory_enabled: { type: boolean, default: false }
+        hygiene_enabled: { type: boolean, default: false }
+        dream_enabled: { type: boolean, deprecated: true }
+        memory_auto_write: { type: boolean, deprecated: true }
+        post_turn_extract_enabled: { type: boolean, deprecated: true }
+    DreamPreferenceResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/DreamPreference' }
+    MemoryDreamRun:
+      type: object
+      properties:
+        run_id: { type: string }
+        scope: { type: string, enum: [system, personal] }
+        user_id: { type: string }
+        status: { type: string, enum: [running, succeeded, failed, skipped] }
+        checked: { type: boolean }
+        scanned_memories: { type: integer }
+        archived_count: { type: integer }
+        merged_count: { type: integer }
+        conflict_count: { type: integer }
+        skipped_count: { type: integer }
+        failed_count: { type: integer }
+        elapsed_ms: { type: integer, format: int64 }
+        scanned_sessions: { type: integer }
+        proposed_count: { type: integer }
+        deduped_count: { type: integer }
+        governance_suggestions:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [expired, stale, duplicate] }
+              experience_id: { type: string }
+              related_experience_id: { type: string }
+              title: { type: string }
+              reason: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        error_msg: { type: string }
+    LogExportToolResult:
+      type: object
+      required: [source, download_mode, filename, format, rows, bytes, truncated]
+      properties:
+        source: { type: string, enum: [unified, k8s_pod] }
+        download_mode: { type: string, enum: [artifact, live_export] }
+        ref_id: { type: string }
+        filename: { type: string }
+        format: { type: string }
+        rows: { type: integer }
+        bytes: { type: integer, format: int64 }
+        truncated: { type: boolean }
+        truncate_reason: { type: string }
+        sha256: { type: string }
+        expires_at: { type: string, format: date-time }
+        live_export_params: { type: object, additionalProperties: true }
+        warnings: { type: array, items: { type: string } }
+        hint: { type: string }
+    SubagentTaskRecord:
+      type: object
+      properties:
+        task_id: { type: string }
+        session_id: { type: string }
+        turn_id: { type: string }
+        parent_task_id: { type: string }
+        owner_user_id: { type: string }
+        subagent_type: { type: string }
+        depends_on: { type: array, items: { type: string } }
+        status: { type: string, enum: [queued, running, verifying, fallback, completed, failed, cancelled] }
+        evidence_refs: { type: array, items: { type: string } }
+        usage: { type: object, additionalProperties: true }
+        artifact_key: { type: string }
+        error_msg: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    EvidenceReviewRecord:
+      type: object
+      properties:
+        review_id: { type: string }
+        session_id: { type: string }
+        turn_id: { type: string }
+        owner_user_id: { type: string }
+        target_kind: { type: string }
+        content_sha256: { type: string }
+        verdict: { type: string, enum: [pass, revise, insufficient] }
+        findings: { type: array, items: { type: string } }
+        evidence_refs: { type: array, items: { type: string } }
+        revision: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+    SessionTreeResponse:
+      type: object
+      properties:
+        session_id: { type: string }
+        sdk_session_id: { type: string }
+        active_leaf_entry_id: { type: string }
+        branch_revision: { type: integer, format: int64 }
+        branched: { type: boolean }
+        active_ancestor_ids: { type: array, items: { type: string } }
+        nodes:
+          type: array
+          items:
+            type: object
+            properties:
+              entry_id: { type: string }
+              parent_id: { type: string }
+              seq: { type: integer }
+              entry_type: { type: string }
+              role: { type: string }
+              turn_id: { type: string }
+              created_at: { type: string, format: date-time }
+    WorkspaceCheckpointRecord:
+      type: object
+      properties:
+        checkpoint_id: { type: string }
+        session_id: { type: string }
+        owner_user_id: { type: string }
+        entry_id: { type: string }
+        source_tool: { type: string }
+        partial: { type: boolean }
+        manifest:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              sha256: { type: string }
+              size_bytes: { type: integer, format: int64 }
+              mode: { type: string }
+              kind: { type: string }
+              before_sha256: { type: string }
+              after_sha256: { type: string }
+              before_size: { type: integer, format: int64, minimum: 0 }
+              after_size: { type: integer, format: int64, minimum: 0 }
+        skipped: { type: array, items: {} }
+        total_bytes: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+    SessionWatchView:
+      type: object
+      properties:
+        watch_id: { type: string }
+        session_id: { type: string }
+        owner_user_id: { type: string }
+        cluster: { type: string }
+        prompt: { type: string }
+        interval_sec: { type: integer }
+        max_rounds: { type: integer }
+        completed_rounds: { type: integer }
+        max_cost_usd: { type: number }
+        spent_cost_usd: { type: number }
+        stop_condition: { type: string }
+        status: { type: string, enum: [active, completed, cancelled, expired, stopped_budget, stopped_revoked, stopped_error] }
+        expires_at: { type: string, format: date-time }
+        next_run_at: { type: string, format: date-time }
+        stop_reason: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        rounds:
+          type: array
+          items:
+            type: object
+            properties:
+              watch_id: { type: string }
+              round_no: { type: integer }
+              lease_owner: { type: string }
+              status: { type: string, enum: [running, completed, skipped_busy, failed, cancelled] }
+              summary: { type: string }
+              sampled_at: { type: string, format: date-time }
+              cost_usd: { type: number }
+              created_at: { type: string, format: date-time }
+              finished_at: { type: [string, 'null'], format: date-time }
+    ExternalMCPServerWrite:
+      type: object
+      required: [name, transport]
+      properties:
+        name: { type: string, maxLength: 128 }
+        namespace: { type: string, maxLength: 64 }
+        transport: { type: string, enum: [streamable_http, sse, stdio] }
+        endpoint_url: { type: string }
+        command_template_id: { type: string, description: stdio 仅允许静态白名单模板 ID }
+        auth_secret: { type: string, writeOnly: true, description: "经 enc:v2: 静态加密存储，响应永不回显" }
+        auth_header_name: { type: string, default: Authorization }
+        visible_users: { type: array, items: { type: string } }
+        visible_clusters: { type: array, items: { type: string } }
+        direct_tools_mode: { type: string, enum: [search, 'false', allowlist, 'true'], default: search }
+        direct_tools: { type: array, items: { type: string } }
+        approved_readonly_tools: { type: array, items: { type: string } }
+        catalog_schema_sha256: { type: string }
+        idle_timeout_sec: { type: integer, minimum: 1, default: 600 }
+        enabled: { type: boolean, default: false }
+    ExternalMCPServerView:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        namespace: { type: string }
+        transport: { type: string, enum: [streamable_http, sse, stdio] }
+        endpoint_url: { type: string }
+        command_template_id: { type: string }
+        has_secret: { type: boolean }
+        auth_header_name: { type: string }
+        visible_users: { type: array, items: { type: string } }
+        visible_clusters: { type: array, items: { type: string } }
+        direct_tools_mode: { type: string, enum: [search, 'false', allowlist, 'true'] }
+        direct_tools: { type: array, items: { type: string } }
+        approved_readonly_tools: { type: array, items: { type: string } }
+        catalog_schema_sha256: { type: string }
+        idle_timeout_sec: { type: integer }
+        enabled: { type: boolean }
+        health_status: { type: string }
+        health_error: { type: string }
+        revision: { type: integer, format: int64 }
+        updated_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }

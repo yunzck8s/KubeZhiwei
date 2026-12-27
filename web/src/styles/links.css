@@ -1,0 +1,4 @@
+/* .cds-link（R3.5）：未分层，压得过分层的 Tailwind 工具类（未分层规则赢过分层规则）。默认继承颜色；彩色链接设 --cds-link-color / --cds-link-hover-color。R5 删 antd 后评估结论：保留，不分层 */
+.cds-link { color: var(--cds-link-color, inherit); text-decoration: none; }
+.cds-link:hover { color: var(--cds-link-hover-color, var(--cds-link-color, inherit)); text-decoration: none; }
+.cds-link:focus-visible { outline: none; box-shadow: var(--cds-focus-shadow); border-radius: var(--cds-radius-xs); }

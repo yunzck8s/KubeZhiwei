@@ -1,0 +1,5 @@
+# 没有 bash / python3 的 Windows 开发机上，scripts/tests/*.test.mjs 原本就会失败的 1 条（环境原因，不是代码缺陷）。
+# 只在这类机器上用：node scripts/check-windows-baseline.mjs 把本机失败集与本文件逐条比对，差集为空才算通过。
+# 合并到 develop 之前必须在有 bash 的环境（CI / Linux / Git Bash）里让 scripts/check.ps1 全绿，不看本文件。
+# 格式：<测试文件>TAB<测试名>。基线只能删不能加：新增失败要修，不要往这里添行。
+scripts/tests/change-scope.test.mjs	collects committed (--base), staged, unstaged, and untracked paths with Chinese filenames

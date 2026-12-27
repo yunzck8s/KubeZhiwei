@@ -1,0 +1,78 @@
+{{- if ne (include "kubea.isMigrationOnly" .) "true" }}
+{{- if and (not .Values.ha.enabled) .Values.persistence.enabled (empty .Values.persistence.existingClaim) }}
+{{- $mainRetain := ternary true .Values.persistence.retainOnUninstall (kindIs "invalid" .Values.persistence.retainOnUninstall) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "kubea.pvcName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+  {{- if or $mainRetain .Values.persistence.annotations }}
+  annotations:
+    {{- if and $mainRetain (not (hasKey (.Values.persistence.annotations | default dict) "helm.sh/resource-policy")) }}
+    helm.sh/resource-policy: keep
+    {{- end }}
+    {{- with .Values.persistence.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml .Values.persistence.accessModes | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+  {{- $mainSc := .Values.persistence.storageClass | default .Values.global.storageClass }}
+  {{- if $mainSc }}
+  {{- if eq "-" $mainSc }}
+  storageClassName: ""
+  {{- else }}
+  storageClassName: {{ $mainSc | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}
+{{- $sidecarPersistence := .Values.sidecar.persistence | default dict -}}
+{{- $sidecarHaEnabled := eq (include "kubea.sidecarHaEnabled" .) "true" -}}
+{{- $sidecarEnabled := and .Values.sidecar.enabled ($sidecarPersistence.enabled | default false) (not $sidecarHaEnabled) -}}
+{{- $sidecarExisting := $sidecarPersistence.existingClaim | default "" -}}
+{{- $sidecarShares := eq (include "kubea.sidecarSharesServerPvc" .) "true" -}}
+{{- if and $sidecarEnabled (empty $sidecarExisting) (not $sidecarShares) }}
+{{- $sidecarSc := $sidecarPersistence.storageClass | default .Values.persistence.storageClass | default .Values.global.storageClass -}}
+{{- $sidecarRetain := true -}}
+{{- if not (kindIs "invalid" $sidecarPersistence.retainOnUninstall) -}}
+  {{- $sidecarRetain = $sidecarPersistence.retainOnUninstall -}}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "kubea.sidecarPvcName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.sidecarLabels" . | nindent 4 }}
+  {{- if or $sidecarRetain $sidecarPersistence.annotations }}
+  annotations:
+    {{- if and $sidecarRetain (not (hasKey ($sidecarPersistence.annotations | default dict) "helm.sh/resource-policy")) }}
+    helm.sh/resource-policy: keep
+    {{- end }}
+    {{- with $sidecarPersistence.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml ($sidecarPersistence.accessModes | default (list "ReadWriteOnce")) | nindent 4 }}
+  resources:
+    requests:
+      storage: {{ $sidecarPersistence.size | default "10Gi" }}
+  {{- if $sidecarSc }}
+  {{- if eq "-" $sidecarSc }}
+  storageClassName: ""
+  {{- else }}
+  storageClassName: {{ $sidecarSc | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- end }}

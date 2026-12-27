@@ -1,0 +1,34 @@
+{{- if and .Values.externalService.enabled (ne (include "kubea.isMigrationOnly" .) "true") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea.externalServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+  {{- with .Values.externalService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.externalService.type }}
+  ports:
+    - name: api
+      port: {{ .Values.service.ports.api }}
+      targetPort: api
+      protocol: TCP
+      {{- if and (eq .Values.externalService.type "NodePort") .Values.externalService.apiNodePort }}
+      nodePort: {{ .Values.externalService.apiNodePort }}
+      {{- end }}
+    {{- if .Values.externalService.exposeWebhook.enabled }}
+    - name: webhook
+      port: {{ .Values.service.ports.webhook }}
+      targetPort: webhook
+      protocol: TCP
+      {{- if and (eq .Values.externalService.type "NodePort") .Values.externalService.exposeWebhook.nodePort }}
+      nodePort: {{ .Values.externalService.exposeWebhook.nodePort }}
+      {{- end }}
+    {{- end }}
+  selector:
+    {{- include "kubea.selectorLabels" . | nindent 4 }}
+{{- end }}

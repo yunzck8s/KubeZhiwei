@@ -1,0 +1,6 @@
+{
+  // 仅供 tsx 在渲染级测试里使用（JSX 自动运行时 + @/ 别名）；不参与 tsc -b
+  "extends": "../../tsconfig.app.json",
+  "compilerOptions": { "noEmit": true, "tsBuildInfoFile": null },
+  "include": ["../../src", "."]
+}

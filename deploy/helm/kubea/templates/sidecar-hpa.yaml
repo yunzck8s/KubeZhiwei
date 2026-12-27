@@ -1,0 +1,42 @@
+{{- $sidecarHaEnabled := eq (include "kubea.sidecarHaEnabled" .) "true" -}}
+{{- $sidecarAutoscaling := .Values.sidecar.autoscaling | default dict -}}
+{{- $sidecarAutoscalingEnabled := ternary false $sidecarAutoscaling.enabled (kindIs "invalid" $sidecarAutoscaling.enabled) -}}
+{{- if and .Values.sidecar.enabled $sidecarHaEnabled $sidecarAutoscalingEnabled (ne (include "kubea.isMigrationOnly" .) "true") }}
+{{- include "kubea.validateConfig" . -}}
+{{- $sidecarName := include "kubea.sidecarFullname" . -}}
+{{- $minReplicas := int (ternary 2 $sidecarAutoscaling.minReplicas (kindIs "invalid" $sidecarAutoscaling.minReplicas)) -}}
+{{- $maxReplicas := int (ternary 6 $sidecarAutoscaling.maxReplicas (kindIs "invalid" $sidecarAutoscaling.maxReplicas)) -}}
+{{- $targetCPU := ternary 75 $sidecarAutoscaling.targetCPUUtilizationPercentage (kindIs "invalid" $sidecarAutoscaling.targetCPUUtilizationPercentage) -}}
+{{- $targetMemory := ternary 80 $sidecarAutoscaling.targetMemoryUtilizationPercentage (kindIs "invalid" $sidecarAutoscaling.targetMemoryUtilizationPercentage) -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $sidecarName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.sidecarLabels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $sidecarName }}
+  minReplicas: {{ $minReplicas }}
+  maxReplicas: {{ $maxReplicas }}
+  metrics:
+    {{- if and (not (kindIs "invalid" $targetCPU)) (gt (int $targetCPU) 0) }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ int $targetCPU }}
+    {{- end }}
+    {{- if and (not (kindIs "invalid" $targetMemory)) (gt (int $targetMemory) 0) }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ int $targetMemory }}
+    {{- end }}
+{{- end }}

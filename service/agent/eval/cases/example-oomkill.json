@@ -1,0 +1,7 @@
+{
+  "name": "example-oomkill",
+  "question": "default 命名空间的 xxx-deployment 凌晨频繁重启，帮我定位原因",
+  "context": { "cluster": "TST-1", "namespace": "default" },
+  "expect_keywords": ["OOM"],
+  "note": "示例 case（请用真实历史故障替换）：当时根因是内存 limits 配置不足导致 OOMKilled"
+}

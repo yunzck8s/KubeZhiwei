@@ -1,0 +1,22 @@
+{{- if and .Values.sidecar.enabled (ne (include "kubea.isMigrationOnly" .) "true") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kubea.sidecarServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.sidecarLabels" . | nindent 4 }}
+  {{- with .Values.sidecar.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: sidecar
+      port: {{ .Values.sidecar.port }}
+      targetPort: sidecar
+      protocol: TCP
+  selector:
+    {{- include "kubea.sidecarSelectorLabels" . | nindent 4 }}
+{{- end }}

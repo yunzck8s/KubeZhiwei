@@ -1,0 +1,552 @@
+/* ==========================================================================
+   AI Motion Primitives · CDS 2.0
+   - 严格仅使用合成器属性 (transform / opacity)
+   - 全量遵循 @media (prefers-reduced-motion: reduce)
+   - 严守 1-Border Rule：Composer 流光环仅作用于 1.5px 外轮廓掩膜层
+   ========================================================================== */
+
+/* ===== 1. 实时状态文本呼吸脉动 (ShimmerText，纯 opacity 合成器动画) ===== */
+.cds-ai-shimmer {
+  color: var(--cds-text-secondary);
+  will-change: opacity;
+  animation: cds-ai-shimmer-pulse 1.8s var(--cds-ease-pulse) infinite;
+}
+
+@keyframes cds-ai-shimmer-pulse {
+  0%,
+  100% {
+    opacity: 0.56;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ===== 2. 思考强度专属光波与微粒爆裂动效（仅在允许动态效果时启用） ===== */
+@keyframes cds-effort-energy-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  80% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes cds-effort-sheen-sweep {
+  0%,
+  58% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  68% {
+    opacity: 0.45;
+  }
+  84%,
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes cds-effort-detent-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.9;
+  }
+  45% {
+    transform: translate(-50%, -50%) scale(1.45);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cds-effort-slider-energy-flow {
+    animation: cds-effort-energy-sweep 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .cds-effort-trigger-sheen {
+    animation: cds-effort-sheen-sweep 6.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .cds-effort-slider-dot[data-rippling="true"] {
+    animation: cds-effort-detent-ripple 560ms cubic-bezier(0.22, 1, 0.36, 1) var(--detent-delay, 0ms) 1 both;
+  }
+}
+
+/* ===== 4. 思考强度触发胶囊 + 光柱内粒子闪电滑块浮层样式 ===== */
+.cds-effort-trigger {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 64px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 9999px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: var(--cds-wght-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, #ffffff 28%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+  transition:
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cds-effort-trigger:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cds-effort-trigger-sheen-wrap {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cds-effort-trigger-sheen {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.cds-effort-trigger-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cds-effort-trigger-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cds-effort-max-zap,
+.cds-effort-title-zap {
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 5px currentColor);
+}
+
+.cds-effort-trigger:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, #ffffff 32%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent),
+    0 0 14px -4px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.cds-effort-trigger[data-open="true"]:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, #ffffff 32%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, currentColor 40%, transparent),
+    0 0 18px -4px color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.cds-effort-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cds-effort-popup {
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.cds-effort-popover {
+  --cds-effort-active: var(--cds-effort-high);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  width: 228px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  user-select: none;
+}
+
+.cds-effort-bar-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cds-effort-popover[data-effort="low"] {
+  --cds-effort-active: var(--cds-effort-low);
+}
+
+.cds-effort-popover[data-effort="medium"] {
+  --cds-effort-active: var(--cds-effort-medium);
+}
+
+.cds-effort-popover[data-effort="high"] {
+  --cds-effort-active: var(--cds-effort-high);
+}
+
+.cds-effort-popover[data-effort="max"] {
+  --cds-effort-active: var(--cds-effort-max);
+}
+
+.cds-effort-popover-header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cds-effort-popover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: var(--cds-wght-semibold);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+  transition: color 180ms var(--cds-ease-swift);
+}
+
+.cds-effort-title-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  box-shadow: 0 0 8px var(--cds-effort-active);
+  flex-shrink: 0;
+}
+
+.cds-effort-title-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  overflow: hidden;
+}
+
+.cds-effort-model-btn,
+.cds-effort-model-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 138px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--cds-text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: var(--cds-wght-medium);
+  line-height: 1.3;
+}
+
+.cds-effort-model-btn {
+  cursor: pointer;
+  transition:
+    background-color var(--cds-dur-fast) var(--cds-ease-swift),
+    color var(--cds-dur-fast) var(--cds-ease-swift);
+}
+
+.cds-effort-model-btn:hover {
+  background: var(--cds-fill-ghost-hover);
+  color: var(--cds-text-primary);
+}
+
+.cds-effort-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cds-effort-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  margin-bottom: 4px;
+  padding: 3px 8px 3px 6px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cds-text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: var(--cds-wght-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--cds-dur-fast) var(--cds-ease-swift),
+    color var(--cds-dur-fast) var(--cds-ease-swift);
+}
+
+.cds-effort-back-btn:hover {
+  background: var(--cds-fill-ghost-hover);
+  color: var(--cds-text-primary);
+}
+
+.cds-effort-slider-wrap,
+.cds-effort-slider-locked {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cds-effort-slider-recoil {
+  will-change: transform;
+}
+
+.cds-effort-slider-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 22px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.cds-effort-slider-track {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  border-radius: 9999px;
+  background: var(--cds-segmented-track);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+:is([data-mode="dark"], .dark) .cds-effort-slider-track {
+  background: var(--cds-surface-4);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.36),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.cds-effort-slider-indicator {
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  border-radius: 9999px 0 0 9999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--cds-effort-active) 76%, #000000),
+    var(--cds-effort-active) 60%,
+    color-mix(in srgb, var(--cds-effort-active) 88%, #ffffff)
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cds-effort-active) 38%, transparent);
+  transition: background 180ms var(--cds-ease-swift);
+}
+
+.cds-effort-slider-energy-flow {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 44%;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.44), transparent);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.cds-effort-slider-locked .cds-effort-slider-indicator {
+  border-radius: 9999px;
+}
+
+.cds-effort-slider-dots {
+  position: absolute;
+  inset: 0 9px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cds-effort-slider-dot {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+  background: color-mix(in srgb, var(--cds-text-muted) 65%, transparent);
+  transition:
+    background-color 180ms var(--cds-ease-swift),
+    opacity 180ms var(--cds-ease-swift);
+}
+
+.cds-effort-slider-dot[data-filled="true"] {
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.cds-effort-slider-dot[data-active="true"] {
+  opacity: 0;
+}
+
+.cds-effort-slider-thumb {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  margin-top: -9px;
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  pointer-events: none;
+  will-change: transform;
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.12),
+    0 0 0 2.5px color-mix(in srgb, var(--cds-effort-active) 24%, transparent),
+    0 0 10px color-mix(in srgb, var(--cds-effort-active) 34%, transparent),
+    0 1px 4px rgba(15, 23, 42, 0.22);
+  transition: box-shadow 180ms var(--cds-ease-swift);
+}
+
+.cds-effort-slider-thumb-hit {
+  z-index: 4;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: grab;
+}
+
+.cds-effort-slider-thumb-hit[data-dragging] {
+  cursor: grabbing;
+}
+
+.cds-effort-slider-thumb-hit:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--cds-surface-popover),
+    0 0 0 4px var(--cds-effort-active),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+:is([data-mode="dark"], .dark) .cds-effort-slider-thumb {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 0 0 2.5px color-mix(in srgb, var(--cds-effort-active) 28%, transparent),
+    0 0 12px color-mix(in srgb, var(--cds-effort-active) 44%, transparent),
+    0 2px 6px rgba(0, 0, 0, 0.44);
+}
+
+.cds-effort-popover[data-effort="max"] .cds-effort-slider-thumb {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.28),
+    0 0 0 3px color-mix(in srgb, var(--cds-effort-active) 36%, transparent),
+    0 0 16px color-mix(in srgb, var(--cds-effort-active) 58%, transparent),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.cds-effort-slider-indicator[data-dragging] {
+  transition: background 180ms var(--cds-ease-swift);
+}
+
+.cds-effort-slider-thumb-locked {
+  left: auto;
+  right: 0;
+  cursor: default;
+}
+
+.cds-effort-slider-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.cds-effort-slider-step-btn {
+  border: none;
+  background: transparent;
+  padding: 1px 3px;
+  border-radius: 4px;
+  color: var(--cds-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: var(--cds-wght-medium);
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--cds-dur-fast) var(--cds-ease-swift);
+}
+
+.cds-effort-slider-step-btn:hover {
+  color: var(--cds-text-primary);
+}
+
+.cds-effort-slider-step-btn[data-active="true"] {
+  font-weight: var(--cds-wght-semibold);
+}
+
+.cds-effort-popover-desc {
+  text-align: left;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--cds-text-tertiary);
+}
+
+@media (max-width: 639px) {
+  .cds-effort-trigger {
+    min-width: 60px;
+    padding: 0 6px;
+  }
+}
+
+/* ===== 4. 减弱动态效果无障碍回落 ===== */
+@media (prefers-reduced-motion: reduce) {
+  .cds-ai-shimmer {
+    animation: none;
+    opacity: 1;
+  }
+
+  .cds-effort-trigger,
+  .cds-effort-popover-title,
+  .cds-effort-model-btn,
+  .cds-effort-back-btn,
+  .cds-effort-slider-indicator,
+  .cds-effort-slider-dot,
+  .cds-effort-slider-thumb,
+  .cds-effort-slider-step-btn {
+    transition: none;
+  }
+}

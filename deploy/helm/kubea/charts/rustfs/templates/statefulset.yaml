@@ -1,0 +1,169 @@
+{{- $secretName := include "kubea-rustfs.secretName" . -}}
+{{- $cfg := .Values.config | default dict -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "kubea-rustfs.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea-rustfs.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "kubea-rustfs.fullname" . }}
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "kubea-rustfs.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubea-rustfs.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "kubea-rustfs.imagePullSecrets" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ ternary 60 .Values.terminationGracePeriodSeconds (kindIs "invalid" .Values.terminationGracePeriodSeconds) }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: rustfs
+          image: {{ include "kubea-rustfs.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.auth.accessKeySecretKey | quote }}
+            - name: RUSTFS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ .Values.auth.secretKeySecretKey | quote }}
+            - name: RUSTFS_VOLUMES
+              value: "/data"
+            - name: RUSTFS_ADDRESS
+              value: {{ printf "0.0.0.0:%v" .Values.service.apiPort | quote }}
+            - name: RUSTFS_CONSOLE_ENABLE
+              value: {{ .Values.console.enabled | quote }}
+            - name: RUSTFS_CONSOLE_ADDRESS
+              value: {{ printf "0.0.0.0:%v" .Values.service.consolePort | quote }}
+            - name: RUSTFS_REGION
+              value: {{ .Values.region | quote }}
+            - name: RUSTFS_BUFFER_PROFILE
+              value: {{ ($cfg.bufferProfile | default "GeneralPurpose") | quote }}
+            - name: RUSTFS_ALLOCATOR_RECLAIM_ENABLED
+              value: {{ (ternary true $cfg.allocatorReclaimEnabled (kindIs "invalid" $cfg.allocatorReclaimEnabled)) | quote }}
+            - name: RUSTFS_ALLOCATOR_RECLAIM_INTERVAL_SECS
+              value: {{ (ternary 30 $cfg.allocatorReclaimIntervalSecs (kindIs "invalid" $cfg.allocatorReclaimIntervalSecs)) | quote }}
+            - name: RUSTFS_ALLOCATOR_RECLAIM_IDLE_INTERVALS
+              value: {{ (ternary 3 $cfg.allocatorReclaimIdleIntervals (kindIs "invalid" $cfg.allocatorReclaimIdleIntervals)) | quote }}
+            - name: RUSTFS_ALLOCATOR_RECLAIM_FORCE
+              value: {{ (ternary true $cfg.allocatorReclaimForce (kindIs "invalid" $cfg.allocatorReclaimForce)) | quote }}
+            - name: RUSTFS_OBS_ENVIRONMENT
+              value: {{ ($cfg.obsEnvironment | default "production") | quote }}
+            - name: RUSTFS_OBS_LOGGER_LEVEL
+              value: {{ ($cfg.obsLoggerLevel | default "warn") | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: api
+              containerPort: {{ .Values.service.apiPort }}
+              protocol: TCP
+            {{- if .Values.console.enabled }}
+            - name: console
+              containerPort: {{ .Values.service.consolePort }}
+              protocol: TCP
+            {{- end }}
+          {{- if .Values.probes.liveness.enabled }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: api
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          {{- end }}
+          {{- if .Values.probes.readiness.enabled }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: api
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if not (and .Values.persistence.enabled (not .Values.persistence.existingClaim)) }}
+      volumes:
+        - name: data
+          {{- if and .Values.persistence.enabled .Values.persistence.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- end }}
+  {{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
+  {{- $rustfsRetain := ternary true .Values.persistence.retainOnUninstall (kindIs "invalid" .Values.persistence.retainOnUninstall) }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "kubea-rustfs.labels" . | nindent 10 }}
+        {{- if or $rustfsRetain .Values.persistence.annotations }}
+        annotations:
+          {{- if and $rustfsRetain (not (hasKey (.Values.persistence.annotations | default dict) "helm.sh/resource-policy")) }}
+          helm.sh/resource-policy: keep
+          {{- end }}
+          {{- with .Values.persistence.annotations }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.persistence.accessModes | nindent 10 }}
+        {{- $sc := .Values.persistence.storageClass | default .Values.global.storageClass }}
+        {{- if $sc }}
+        {{- if eq "-" $sc }}
+        storageClassName: ""
+        {{- else }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

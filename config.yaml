@@ -1,0 +1,52 @@
+server:
+  # Webhook 端口（与 Dockerfile EXPOSE、compose、k8s 部署统一为 19191）
+  port: "0.0.0.0:19191"
+
+# Alertmanager 对接（定期对账 active 告警，resolved 推送丢失时兜底清理「触发中」残留）
+# alertmanager:
+#   # AM API 地址；默认集群内 vmks 栈 AM（vmalertmanager-vmks-victoria-metrics-k8s-stack.vmks:9093），"off" 可禁用
+#   api_url: "http://vmalertmanager-vmks-victoria-metrics-k8s-stack.vmks.svc.cluster.local:9093"
+#   # 对账间隔（默认: 60s）
+#   reconcile_interval: "60s"
+
+# PulseHub 中心告警接入（url 为空则不启用；环境变量 KUBEA_PULSEHUB_URL / KUBEA_PULSEHUB_ENROLLMENT_KEY 可覆盖）
+# 启用后告警原样转发 PulseHub，由 PulseHub 下发的模式决定 kubea 是否仍自行直发
+# pulsehub:
+#   url: "https://pulsehub.example.com"
+#   # 统一密钥：所有现场相同，仅用于首次接入；纳管后改用专属凭证（保存在 Secret kubea-pulsehub-credential）
+#   enrollment_key: ""
+
+# 控制台登录认证（账号密码留空时自动生成；环境变量 KUBEA_ADMIN_USER / KUBEA_ADMIN_PWD / KUBEA_ADMIN_TOKEN 可覆盖）
+auth:
+  username: "admin"
+  password: ""  # 留空则启动时随机生成并打印到日志
+  # 登录签发的静态访问 token（固定值，重启不掉线；环境变量 KUBEA_ADMIN_TOKEN 可覆盖）
+  token: ""  # 留空则启动时随机生成
+
+# AI agent（智能诊断）配置
+agent:
+  # 总开关（MCP 工具端点 / provider 管理 / 对话 BFF）
+  enabled: true
+  # MCP 端点静态 token（sidecar 与外部 MCP host 调用凭证）；建议用环境变量 KUBEA_AGENT_MCP_TOKEN 注入
+  mcp_token: ""
+  # Node sidecar（Claude Agent SDK 运行时）内网地址
+  sidecar_url: "http://127.0.0.1:19192"
+  # Go↔sidecar 共享 token；建议用环境变量 KUBEA_AGENT_SIDECAR_TOKEN 注入
+  sidecar_token: ""
+  # 单工具结果体积预算（字节），默认 8192
+  tool_result_max_bytes: 8192
+  # 诊断手册（runbook）目录
+  skills_dir: "./skills"
+  # provider registry / 会话元数据 / 审计文件路径
+  providers_file: "./data/agent_providers.json"
+  sessions_file: "./data/agent_sessions.json"
+  audit_file: "./data/agent_audit.jsonl"
+  # sidecar 运行时参数（UI 可配，随 /chat 请求体下发覆盖 sidecar env）持久化文件
+  sidecar_settings_file: "./data/agent_sidecar_settings.json"
+  # 同一告警自动诊断冷却期（P2；已废弃，请用 investigate_name_cooldown）
+  investigate_cooldown: "30m"
+  # 同名告警（alertname 级）自动诊断冷却窗：窗内同名告警只诊断一次，
+  # 被挡的触发在最近一份同名报告上累加发生次数；留空回落 investigate_cooldown，再兜底 2h
+  investigate_name_cooldown: "2h"
+  # 分诊报告保留时长（P2，默认 720h=30 天；另有 500 份容量上限，先到先清）
+  investigate_report_retention: "720h"

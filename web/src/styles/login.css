@@ -1,0 +1,449 @@
+/* ==========================================================================
+   登录页全屏左右架构分屏与单层玻璃卡片样式 —— KubeZhiwei Precision Atelier (CDS 4.0)
+   左编辑风品牌舞台（Surface 0 + Topography WebGL2 / DottedGlow 回退 + 4% Noise）
+   右全高登录工作栏（实底 Surface 1 + 单侧发丝分割线）+ 单层玻璃登录卡（blur 18px saturate 180%）
+   遵循 1-Border Rule、同心圆角、单层玻璃预算与三重降级铁律（@supports / reduced-transparency / high-contrast）。
+   ========================================================================== */
+
+.kubea-login-stage {
+  --login-dot-matrix: rgba(15, 23, 42, 0.06);
+  --login-auth-pane-bg: color-mix(in srgb, var(--cds-surface-1) 96%, transparent);
+  --login-card-glass: color-mix(in srgb, var(--cds-surface-2) 82%, transparent);
+  position: relative;
+  inline-size: 100%;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+  overflow-x: hidden;
+  overflow-x: clip;
+  background: var(--cds-surface-0);
+  color: var(--cds-text-primary);
+  transition:
+    background-color var(--cds-dur-base) ease,
+    color var(--cds-dur-base) ease;
+}
+
+[data-mode="dark"] .kubea-login-stage,
+.dark .kubea-login-stage {
+  --login-dot-matrix: rgba(232, 237, 245, 0.05);
+  --login-auth-pane-bg: color-mix(in srgb, var(--cds-surface-1) 94%, transparent);
+  --login-card-glass: color-mix(in srgb, var(--cds-surface-2) 78%, transparent);
+}
+
+/* 使用 absolute 而非 fixed 贴合 .cds-page-enter 根节点，避免入场位移时背景断层 */
+.kubea-login-dot-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(var(--login-dot-matrix) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 84% 84% at 32% 48%, #000 24%, transparent 88%);
+  mask-image: radial-gradient(ellipse 84% 84% at 32% 48%, #000 24%, transparent 88%);
+  z-index: 0;
+}
+
+.kubea-login-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 全屏非对称双区 Grid 壳体 */
+.kubea-login-shell {
+  position: relative;
+  z-index: 2;
+  inline-size: 100%;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(440px, 39vw, 760px);
+}
+
+/* 左侧编辑风品牌舞台 */
+.kubea-login-brand-pane {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  padding-block: 26px 28px;
+  padding-inline: clamp(28px, 5vw, 104px);
+}
+
+.kubea-login-brand-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kubea-login-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: var(--df-radius-pill);
+  background: var(--cds-tint-interact);
+  color: var(--cds-interact-text);
+  font-size: 11px;
+  font-family: var(--font-anthropic-mono);
+  font-weight: var(--cds-wght-medium);
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cds-interact) 28%, transparent);
+}
+
+.kubea-login-hero {
+  width: 100%;
+  max-width: 660px;
+  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-inline-size: 0;
+}
+
+.kubea-login-hero-title {
+  margin: 0;
+  font-family: var(--font-anthropic-sans);
+  font-size: clamp(32px, 3.2vw, 42px);
+  line-height: 1.18;
+  font-weight: var(--cds-wght-display-strong);
+  letter-spacing: -0.035em;
+  font-optical-sizing: auto;
+  text-wrap: balance;
+  color: var(--cds-text-primary);
+}
+
+.kubea-login-hero-serif {
+  font-family: var(--font-display-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  font-size: 1.1em;
+  color: var(--cds-interact-text);
+}
+
+.kubea-login-hero-subtitle {
+  margin: 0;
+  max-width: 540px;
+  font-size: 14px;
+  line-height: 1.68;
+  color: var(--cds-text-tertiary);
+}
+
+/* 无框建筑级 2x2 能力矩阵：仅保留 1px 发丝分割线（杜绝三卡片套路） */
+.kubea-login-matrix {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: var(--cds-ring-hairline) solid var(--cds-border-subtle);
+  width: 100%;
+  max-width: 640px;
+}
+
+.kubea-login-cell {
+  padding: 16px 20px 16px 0;
+  border-bottom: var(--cds-ring-hairline) solid var(--cds-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+@media (min-width: 561px) {
+  .kubea-login-cell:nth-child(even) {
+    padding-left: 24px;
+    padding-right: 0;
+    border-left: var(--cds-ring-hairline) solid var(--cds-border-subtle);
+  }
+}
+
+.kubea-login-telemetry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  max-width: 640px;
+  padding-top: 2px;
+}
+
+.kubea-login-brand-footer {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  color: var(--cds-text-muted);
+}
+
+/* 右侧全高独立登录栏（保持低模糊/实底基底，确保登录卡为唯一单层玻璃焦点） */
+.kubea-login-auth-pane {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding-block: 26px 28px;
+  padding-inline: clamp(24px, 3vw, 44px);
+  background: var(--login-auth-pane-bg);
+  border-inline-start: var(--cds-ring-hairline) solid var(--cds-border);
+  transition:
+    background-color var(--cds-dur-base) ease,
+    border-color var(--cds-dur-base) ease;
+}
+
+.kubea-login-auth-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.kubea-login-appearance-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: var(--df-radius-pill);
+  border: none;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--cds-surface-popover) 86%, transparent);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  color: var(--cds-text-secondary);
+  font-size: 12px;
+  font-weight: var(--cds-wght-medium);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 1px var(--cds-alpha-2),
+    var(--cds-shadow-sm);
+  transition:
+    color var(--cds-dur-instant) var(--ease-out),
+    box-shadow var(--cds-dur-instant) var(--ease-out),
+    transform var(--cds-dur-instant) var(--ease-out);
+}
+
+.kubea-login-appearance-trigger:hover {
+  color: var(--cds-text-primary);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 1px var(--cds-alpha-3),
+    var(--cds-shadow-md);
+}
+
+.kubea-login-appearance-trigger:active {
+  transform: scale(0.97);
+}
+
+.kubea-login-auth-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  align-items: safe center;
+  justify-content: center;
+  justify-content: safe center;
+  padding-block: 12px;
+}
+
+/* 单层玻璃悬浮登录卡片（blur 18px saturate 180% + 1px 顶边镜面高光） */
+.kubea-login-card-host {
+  width: 100%;
+  max-width: 420px;
+  position: relative;
+}
+
+.kubea-login-card {
+  position: relative;
+  width: 100%;
+  background: var(--login-card-glass);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border: none;
+  border-radius: var(--cds-radius-bento);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    var(--cds-panel-shadow),
+    var(--cds-shadow-lg);
+  overflow: hidden;
+  transition: box-shadow var(--cds-dur-base) var(--ease-out);
+}
+
+/* 同心圆角（外卡 16px -> 内控件 8px） */
+.kubea-login-card [data-slot="input"],
+.kubea-login-card [data-slot="input-group"],
+.kubea-login-card [data-cds="Button"] {
+  border-radius: var(--cds-radius);
+}
+
+.kubea-login-card [data-slot="field-label"] {
+  font-size: 12px;
+  font-weight: var(--cds-wght-medium);
+  color: var(--cds-text-secondary);
+}
+
+.kubea-login-specular {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  background: radial-gradient(
+    260px circle at var(--login-spot-x, 50%) 0%,
+    color-mix(in srgb, var(--cds-interact) 72%, white 28%),
+    color-mix(in srgb, var(--cds-clay) 34%, transparent) 44%,
+    transparent 76%
+  );
+  opacity: 0.9;
+  z-index: 2;
+}
+
+.kubea-login-card-aura {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    320px circle at var(--login-spot-x, 50%) var(--login-spot-y, 0%),
+    color-mix(in srgb, var(--cds-interact) 7%, transparent),
+    transparent 65%
+  );
+  opacity: var(--login-spot-opacity, 0);
+  transition: opacity var(--cds-dur-base) ease;
+  z-index: 0;
+}
+
+.kubea-login-card-footer {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: var(--cds-ring-hairline) solid var(--cds-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--cds-text-muted);
+}
+
+.kubea-login-auth-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--cds-text-muted);
+}
+
+.kubea-login-auth-footer-platform {
+  display: none;
+}
+
+/* 三重降级：不支持 backdrop-filter / 减弱透明 / 高对比度 → 实底表面 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .kubea-login-card,
+  .kubea-login-appearance-trigger {
+    background: var(--cds-surface-2);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .kubea-login-card,
+  .kubea-login-appearance-trigger {
+    background: var(--cds-surface-2);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .kubea-login-card,
+  .kubea-login-appearance-trigger {
+    background: var(--cds-surface-2);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: 0 0 0 1px var(--cds-border-strong);
+  }
+}
+
+/* 静谧模式与系统减弱动效适配 */
+.kubea-login-stage[data-motion="calm"] .brand-hero-aura,
+.kubea-login-stage[data-motion="calm"] .brand-hero-letter,
+.kubea-login-stage[data-motion="calm"] .brand-hero-gleam,
+.kubea-login-stage[data-motion="calm"] .brand-hero-orb,
+.kubea-login-stage[data-motion="calm"] .brand-hero-orb-gleam,
+.kubea-login-stage[data-motion="calm"] .brand-hero-orb-ring,
+.kubea-login-stage[data-motion="calm"] [data-cds="StatusDot"] {
+  animation: none !important;
+}
+
+.kubea-login-stage[data-motion="calm"] .kubea-login-card-aura {
+  opacity: 0 !important;
+}
+
+.kubea-login-stage[data-motion="calm"] .brand-hero-stage:hover {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kubea-login-stage [data-cds="StatusDot"] {
+    animation: none !important;
+  }
+  .kubea-login-card-aura {
+    opacity: 0 !important;
+  }
+}
+
+@media (max-width: 1120px) {
+  .kubea-login-shell {
+    grid-template-columns: minmax(0, 1fr) 432px;
+  }
+  .kubea-login-brand-pane {
+    padding-inline: 32px;
+  }
+  .kubea-login-auth-pane {
+    padding-inline: 24px;
+  }
+}
+
+@media (max-width: 960px) {
+  .kubea-login-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kubea-login-brand-pane {
+    padding: 20px 24px 28px;
+    gap: 24px;
+  }
+  .kubea-login-brand-footer {
+    display: none;
+  }
+  .kubea-login-hero-title {
+    font-size: 28px;
+  }
+  .kubea-login-auth-pane {
+    grid-row: 1;
+    min-block-size: 100dvh;
+    padding: 20px 20px 24px;
+    border-inline-start: none;
+    border-block-end: var(--cds-ring-hairline) solid var(--cds-border);
+  }
+  .kubea-login-auth-top {
+    justify-content: center;
+  }
+  .kubea-login-card-host {
+    max-width: 440px;
+  }
+  .kubea-login-auth-footer {
+    justify-content: space-between;
+  }
+  .kubea-login-auth-footer-platform {
+    display: inline;
+  }
+}
+
+@media (max-width: 560px) {
+  .kubea-login-matrix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kubea-login-cell {
+    padding: 12px 0;
+  }
+}

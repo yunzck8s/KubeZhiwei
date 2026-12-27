@@ -1,0 +1,501 @@
+{
+  "version": 1,
+  "description": "Shared Go <-> Sidecar authorization matrix cases for checkMCPToolPolicy and checkScopedToolDecision/filterMcpAllowedTools.",
+  "cases": [
+    {
+      "name": "superadmin interactive plan mode blocks personal_memory_write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "personal_memory_disabled": false,
+        "memory_write_blocked": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_write", "mcp__kubea__personal_memory_list", "mcp__kubea__get_events"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin interactive plan mode blocks personal_memory_delete",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_delete"]
+      },
+      "tool": "personal_memory_delete",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin interactive plan mode blocks propose_troubleshooting_experience",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__propose_troubleshooting_experience"]
+      },
+      "tool": "propose_troubleshooting_experience",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin interactive plan mode allows personal_memory_list",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_list", "mcp__kubea__get_events"]
+      },
+      "tool": "personal_memory_list",
+      "expected_allow": true
+    },
+    {
+      "name": "superadmin interactive plan mode allows get_events",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__get_events"]
+      },
+      "tool": "get_events",
+      "expected_allow": true
+    },
+    {
+      "name": "superadmin shell-capable with memory_disabled blocks personal_memory_list",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": true,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_list", "mcp__kubea__get_events"]
+      },
+      "tool": "personal_memory_list",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin shell-capable with memory_disabled blocks personal_memory_write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": true,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_write"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin shell-capable with memory_disabled blocks search_troubleshooting_experience",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": true,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__search_troubleshooting_experience"]
+      },
+      "tool": "search_troubleshooting_experience",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin shell-capable omitting personal_memory_write from allowed_mcp_tools denies write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_list", "mcp__kubea__get_events"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": false
+    },
+    {
+      "name": "superadmin shell-capable with allowed_mcp_tools allows k8s_delete_pod",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": true,
+        "read_only_ceiling": false,
+        "allow_platform_shell": true,
+        "memory_disabled": false,
+        "user_id": "u-admin",
+        "allowed_mcp_tools": ["mcp__kubea__k8s_delete_pod", "mcp__kubea__get_events"]
+      },
+      "tool": "k8s_delete_pod",
+      "expected_allow": true
+    },
+    {
+      "name": "interactive readonly viewer allows personal_memory_write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "personal_memory_disabled": false,
+        "memory_write_blocked": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_write", "mcp__kubea__personal_memory_delete", "mcp__kubea__get_events", "mcp__kubea__export_logs"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": true
+    },
+    {
+      "name": "interactive readonly viewer allows personal_memory_delete",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_delete"]
+      },
+      "tool": "personal_memory_delete",
+      "expected_allow": true
+    },
+    {
+      "name": "interactive readonly viewer denies propose_troubleshooting_experience",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__propose_troubleshooting_experience", "mcp__kubea__personal_memory_write"]
+      },
+      "tool": "propose_troubleshooting_experience",
+      "expected_allow": false
+    },
+    {
+      "name": "interactive readonly viewer denies k8s_delete_pod",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__k8s_delete_pod"]
+      },
+      "tool": "k8s_delete_pod",
+      "expected_allow": false
+    },
+    {
+      "name": "interactive readonly viewer denies send_wecom_notification",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__send_wecom_notification"]
+      },
+      "tool": "send_wecom_notification",
+      "expected_allow": false
+    },
+    {
+      "name": "interactive readonly viewer allows export_logs when in allowlist",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__export_logs"]
+      },
+      "tool": "export_logs",
+      "expected_allow": true
+    },
+    {
+      "name": "interactive readonly viewer in plan mode denies personal_memory_write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_write", "mcp__kubea__personal_memory_list"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": false
+    },
+    {
+      "name": "interactive readonly viewer in plan mode allows personal_memory_list",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "plan",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_list"]
+      },
+      "tool": "personal_memory_list",
+      "expected_allow": true
+    },
+    {
+      "name": "shared session denies personal_memory_list",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": false,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "personal_memory_disabled": true,
+        "user_id": "u-dev",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_list", "mcp__kubea__search_troubleshooting_experience"]
+      },
+      "tool": "personal_memory_list",
+      "expected_allow": false
+    },
+    {
+      "name": "shared session denies propose_troubleshooting_experience",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": false,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "personal_memory_disabled": true,
+        "user_id": "u-dev",
+        "allowed_mcp_tools": ["mcp__kubea__propose_troubleshooting_experience", "mcp__kubea__search_troubleshooting_experience"]
+      },
+      "tool": "propose_troubleshooting_experience",
+      "expected_allow": false
+    },
+    {
+      "name": "shared session allows search_troubleshooting_experience",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": false,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "personal_memory_disabled": true,
+        "user_id": "u-dev",
+        "allowed_mcp_tools": ["mcp__kubea__search_troubleshooting_experience"]
+      },
+      "tool": "search_troubleshooting_experience",
+      "expected_allow": true
+    },
+    {
+      "name": "memory_write_blocked denies personal_memory_write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": false,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "memory_write_blocked": true,
+        "user_id": "u-dev",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_write", "mcp__kubea__personal_memory_read"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": false
+    },
+    {
+      "name": "memory_write_blocked allows personal_memory_read",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": false,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "memory_write_blocked": true,
+        "user_id": "u-dev",
+        "allowed_mcp_tools": ["mcp__kubea__personal_memory_read"]
+      },
+      "tool": "personal_memory_read",
+      "expected_allow": true
+    },
+    {
+      "name": "unattended investigate denies personal_memory_write",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "investigate",
+        "system_kind": "investigate",
+        "permission_mode": "dontAsk",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "system:investigate",
+        "allowed_mcp_tools": ["mcp__kubea__get_events", "mcp__kubea__personal_memory_write"]
+      },
+      "tool": "personal_memory_write",
+      "expected_allow": false
+    },
+    {
+      "name": "unattended schedule denies export_logs",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "schedule",
+        "system_kind": "schedule",
+        "permission_mode": "dontAsk",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "system:schedule",
+        "allowed_mcp_tools": ["mcp__kubea__get_events", "mcp__kubea__export_logs"]
+      },
+      "tool": "export_logs",
+      "expected_allow": false
+    },
+    {
+      "name": "unattended watch denies k8s_delete_pod and allows get_events",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "watch",
+        "system_kind": "watch",
+        "permission_mode": "dontAsk",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "system:watch",
+        "allowed_mcp_tools": ["mcp__kubea__get_events", "mcp__kubea__k8s_delete_pod"]
+      },
+      "tool": "k8s_delete_pod",
+      "expected_allow": false
+    },
+    {
+      "name": "unattended investigate allows get_events",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "investigate",
+        "system_kind": "investigate",
+        "permission_mode": "dontAsk",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "system:investigate",
+        "allowed_mcp_tools": ["mcp__kubea__get_events"]
+      },
+      "tool": "get_events",
+      "expected_allow": true
+    },
+    {
+      "name": "readonly ceiling blocks remediate_delete_pod even when allowlisted",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__remediate_delete_pod"]
+      },
+      "tool": "remediate_delete_pod",
+      "expected_allow": false
+    },
+    {
+      "name": "readonly ceiling blocks host_exec when host_exec_policy is operate",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "host_exec_policy": "operate",
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__host_exec"]
+      },
+      "tool": "host_exec",
+      "expected_allow": false
+    },
+    {
+      "name": "readonly ceiling allows host_exec when interactive and host_exec_policy is readonly",
+      "scope": {
+        "scope_version": 2,
+        "auth_mode": "interactive",
+        "permission_mode": "default",
+        "is_super_admin": false,
+        "read_only_ceiling": true,
+        "allow_platform_shell": false,
+        "host_exec_policy": "readonly",
+        "memory_disabled": false,
+        "user_id": "u-viewer",
+        "allowed_mcp_tools": ["mcp__kubea__host_exec"]
+      },
+      "tool": "host_exec",
+      "expected_allow": true
+    }
+  ]
+}

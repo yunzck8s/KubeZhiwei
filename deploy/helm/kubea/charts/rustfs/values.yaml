@@ -1,0 +1,110 @@
+# ------------------------------------------------------------------------------
+# KubeZhiwei 嵌入式 RustFS 1.0.6 对象存储子 Chart 默认配置
+# ------------------------------------------------------------------------------
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+  storageClass: ""
+  existingSecret: ""
+  fullnameOverride: ""
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  registry: ""
+  repository: "rustfs/rustfs"
+  tag: "1.0.6"
+  pullPolicy: "IfNotPresent"
+
+imagePullSecrets: []
+
+auth:
+  # 留空时自动复用父 Chart 管理的 <fullname>-secrets（优先使用 global.existingSecret）
+  existingSecret: ""
+  accessKeySecretKey: "KUBEA_S3_ACCESS_KEY"
+  secretKeySecretKey: "KUBEA_S3_SECRET_KEY"
+
+console:
+  enabled: true
+
+region: "us-east-1"
+
+service:
+  apiPort: 9000
+  consolePort: 9001
+  annotations: {}
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  # 生产多服务高频 OOM 场景建议调整为 50Gi+
+  size: 20Gi
+  annotations: {}
+  retainOnUninstall: true
+
+# 与下方默认 2C/2Gi 配额匹配的基线参数（通过 RUSTFS_* 环境变量注入；extraEnv 可追加或覆盖）
+config:
+  # 自适应缓冲画像: GeneralPurpose | AiTraining | DataAnalytics | WebWorkload | IndustrialIoT | SecureStorage
+  bufferProfile: "GeneralPurpose"
+  # 加速大体积 .hprof 上传后的 mimalloc 闲置内存页回收，避免触发容器 2Gi OOMKill
+  allocatorReclaimEnabled: true
+  allocatorReclaimIntervalSecs: 30
+  allocatorReclaimIdleIntervals: 3
+  allocatorReclaimForce: true
+  obsEnvironment: "production"
+  obsLoggerLevel: "warn"
+
+terminationGracePeriodSeconds: 60
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+
+containerSecurityContext:
+  runAsUser: 10001
+  runAsGroup: 10001
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+probes:
+  liveness:
+    enabled: true
+    path: "/health"
+    initialDelaySeconds: 15
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 6
+  readiness:
+    enabled: true
+    path: "/health/ready"
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+extraEnv: []

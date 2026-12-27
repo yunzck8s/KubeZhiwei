@@ -1,0 +1,228 @@
+# KubeZhiwei 应用市场交付包清单样板（基于 D:\vmks 实测结构最小侵入适配）
+# 将本文件重命名为 bundle.yaml 后置于 vmks/ 根目录即可保持原有目录与多镜像 tar 不变。
+
+schema_version: "2.0"
+kind: stack
+runtime_type: k8s
+
+metadata:
+  app_slug: vmks-stack
+  display_name: "VictoriaMetrics 可观测套件"
+  version: "1.0.0"
+  app_version: "v1.142.0"
+  category: observability
+  description: "包含 cert-manager、Prometheus Operator CRDs、VictoriaMetrics K8s Stack、VMAlert、VictoriaLogs Cluster、Event Exporter、Node Problem Detector 与 OpenTelemetry Operator"
+  changelog: "基于 vmks 离线套装标准化打包，声明式编排替代 install.sh"
+  default_namespace: vmks
+  min_kube_version: ">=1.24.0"
+
+preflight:
+  requires_cluster_admin: true
+  min_nodes: 1
+  recommended_nodes: 2
+  required_storage_classes: []
+  conflicts:
+    - type: helm_release
+      namespace: prometheus
+      release_names: ["vm", "promtail", "minio-loki", "loki-distributed", "opentelemetry-operator"]
+      action: block
+      allow_guided_cleanup: true
+      message: "检测到旧版 prometheus 监控栈，请先确认数据迁移或手动卸载后再安装 vmks"
+
+parameters:
+  - name: webhook_host_ip
+    label: "告警 Webhook 宿主机 IP"
+    type: string
+    required: true
+    default: "${cluster.master_ip}"
+    description: "宿主机 18880 告警接收服务 IP（替换 kustomize/webhoos-svc/ep.yaml 中的 ${MASTER_IP}）"
+  - name: storage_class
+    label: "持久化 StorageClass"
+    type: storage_class
+    default: "${cluster.default_storage_class}"
+    description: "留空则沿用集群默认 StorageClass（如 openebs-hostpath）"
+  - name: enable_external_exporters
+    label: "启用集群外中间件 Exporter 抓取"
+    type: boolean
+    default: false
+  - name: enable_otel_java
+    label: "启用 OTel Java 自动探针"
+    type: boolean
+    default: false
+  - name: otel_target_namespace
+    label: "OTel 业务注入命名空间"
+    type: string
+    default: "default"
+    when: "${params.enable_otel_java}"
+
+images:
+  source_registries:
+    - "harbor.example.com"
+  archives:
+    - file: "images/cert-manager-amd64.tar"
+      arch: amd64
+      image_count: 5
+      steps: ["cert-manager"]
+    - file: "images/vm-stack-amd64.tar"
+      arch: amd64
+      image_count: 19
+      steps: ["vmks", "vma"]
+      note: "包含 grafana-image-renderer:latest，后续发版建议固定为显式版本号 Tag"
+    - file: "images/grafana-plugins-amd64.tar"
+      arch: amd64
+      image_count: 1
+      steps: ["vmks"]
+    - file: "images/kubernetes-event-exporter-amd64.tar"
+      arch: amd64
+      image_count: 1
+      steps: ["kubernetes-event-exporter"]
+    - file: "images/opentelemetry-operator-amd64.tar"
+      arch: amd64
+      image_count: 2
+      steps: ["opentelemetry-operator"]
+    - file: "images/node-problem-detector-amd64.tar"
+      arch: amd64
+      image_count: 1
+      steps: ["node-problem-detector"]
+    - file: "images/vlogs-stack-amd64.tar"
+      arch: amd64
+      image_count: 1
+      steps: ["vlc"]
+    - file: "images/vector-geoip-amd64.tar"
+      arch: amd64
+      image_count: 1
+      steps: ["vlc"]
+    - file: "images/otel-java-amd64.tar"
+      arch: amd64
+      image_count: 1
+      steps: ["otel-java"]
+
+steps:
+  - id: cert-manager
+    type: helm
+    release_name: cert-manager
+    chart_path: cert-manager
+    namespace: "${release.namespace}"
+    create_namespace: true
+    upgrade_crds: true
+    wait:
+      timeout: 180s
+      conditions:
+        - kind: Deployment
+          names: ["cert-manager", "cert-manager-webhook", "cert-manager-cainjector"]
+          status: Available
+
+  - id: cert-manager-pki
+    type: kustomize
+    depends_on: ["cert-manager"]
+    path: kustomize/cert-manager-pki
+    namespace: "${release.namespace}"
+    wait:
+      timeout: 120s
+      conditions:
+        - apiVersion: cert-manager.io/v1
+          kind: Certificate
+          name: prometheus-node-exporter-tls
+          condition: Ready=True
+
+  - id: prom-operator-crds
+    type: helm
+    depends_on: ["cert-manager-pki"]
+    release_name: prom-operator-crds
+    chart_path: prometheus-operator-crds
+    namespace: "${release.namespace}"
+    upgrade_crds: true
+    wait:
+      timeout: 120s
+      conditions:
+        - kind: CustomResourceDefinition
+          name: servicemonitors.monitoring.coreos.com
+          condition: Established=True
+
+  - id: vmks
+    type: helm
+    depends_on: ["prom-operator-crds"]
+    release_name: vmks
+    chart_path: victoria-metrics-k8s-stack
+    namespace: "${release.namespace}"
+    upgrade_crds: true
+    timeout: 300s
+    conditional_values:
+      - when: "${cluster.node_count} <= 1"
+        set:
+          vmcluster.strictAntiAffinity: false
+      - when: "${cluster.node_count} > 1"
+        set:
+          vmcluster.strictAntiAffinity: true
+    value_bindings:
+      global.imageRegistry: "${cluster.pull_registry}"
+      grafana.persistence.storageClassName: "${params.storage_class}"
+    wait:
+      timeout: 300s
+      conditions:
+        - kind: Pod
+          all_pods: true
+          status: Ready
+
+  - id: vma
+    type: helm
+    depends_on: ["vmks"]
+    release_name: vma
+    chart_path: victoria-metrics-alert
+    namespace: "${release.namespace}"
+
+  - id: kubernetes-event-exporter
+    type: helm
+    depends_on: ["vmks"]
+    release_name: kubernetes-event-exporter
+    chart_path: kubernetes-event-exporter
+    namespace: "${release.namespace}"
+
+  - id: opentelemetry-operator
+    type: helm
+    depends_on: ["vmks"]
+    release_name: opentelemetry-operator
+    chart_path: opentelemetry-operator
+    namespace: "${release.namespace}"
+
+  - id: node-problem-detector
+    type: helm
+    depends_on: ["vmks"]
+    release_name: node-problem-detector
+    chart_path: node-problem-detector
+    namespace: "${release.namespace}"
+
+  - id: vlc
+    type: helm
+    depends_on: ["vmks"]
+    release_name: vlc
+    chart_path: victoria-logs-cluster
+    namespace: "${release.namespace}"
+
+  - id: webhook-svc
+    type: kustomize
+    depends_on: ["vmks"]
+    path: kustomize/webhoos-svc
+    namespace: "${release.namespace}"
+    template_vars:
+      MASTER_IP: "${params.webhook_host_ip}"
+
+  - id: grafana-dashboard
+    type: kustomize
+    depends_on: ["vmks", "vlc"]
+    path: kustomize/grafana-dashboard
+    namespace: "${release.namespace}"
+
+  - id: external-exporters
+    type: kustomize
+    depends_on: ["vmks"]
+    enabled_when: "${params.enable_external_exporters}"
+    path: kustomize/external-exporters
+    namespace: "${release.namespace}"
+
+  - id: otel-java
+    type: kustomize
+    depends_on: ["opentelemetry-operator"]
+    enabled_when: "${params.enable_otel_java}"
+    path: kustomize/otel-java
+    namespace: "${params.otel_target_namespace}"

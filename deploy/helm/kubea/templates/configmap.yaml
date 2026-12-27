@@ -1,0 +1,378 @@
+{{- include "kubea.validateConfig" . -}}
+{{- $effectiveExistingSecret := include "kubea.effectiveExistingSecret" . -}}
+{{- $chartManagedSecret := and .Values.secrets.create (empty $effectiveExistingSecret) -}}
+{{- if not $chartManagedSecret -}}
+  {{- range $k, $v := (.Values.secrets.data | default dict) -}}
+    {{- if not (empty $v) -}}
+      {{- fail (printf "External secret mode (secrets.create=false or existingSecret set) forbids inline secrets.data.%s; configure secrets in the external Secret instead." $k) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $ch := list "wechat" "dingtalk" "feishu" -}}
+    {{- $chCfg := index $.Values.integrations.notifiers $ch | default dict -}}
+    {{- if gt (len ($chCfg.webhookUrls | default list)) 0 -}}
+      {{- fail (printf "External secret mode forbids inline integrations.notifiers.%s.webhookUrls; configure it in the external Secret instead." $ch) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $svcName := include "kubea.serviceName" . -}}
+{{- $sidecarUrl := include "kubea.sidecarUrl" . -}}
+{{- $sidecarStorageMode := .Values.ha.sidecarStorageMode | default (ternary "remote" "local" .Values.ha.enabled) -}}
+
+{{- $pgExt := .Values.postgresql.external | default dict -}}
+{{- $pgPool := .Values.postgresql.pool | default dict -}}
+{{- $pgCfg := dict
+  "host" (include "kubea.postgresqlHost" .)
+  "port" (int (include "kubea.postgresqlPort" .))
+  "database" (ternary ((.Values.postgresql.auth | default dict).database | default "kubea") ($pgExt.database | default "kubea") .Values.postgresql.enabled)
+  "user" (ternary ((.Values.postgresql.auth | default dict).username | default "kubea") ($pgExt.user | default "kubea") .Values.postgresql.enabled)
+  "ssl_mode" (ternary "disable" ($pgExt.sslMode | default "disable") .Values.postgresql.enabled)
+  "max_open_conns" ($pgPool.maxOpenConns | default 50)
+  "max_idle_conns" ($pgPool.maxIdleConns | default 15)
+  "conn_max_lifetime" ($pgPool.connMaxLifetime | default "30m")
+  "conn_max_idle_time" ($pgPool.connMaxIdleTime | default "5m")
+  "query_timeout_seconds" ($pgPool.queryTimeoutSeconds | default 10)
+  "auto_migrate" (ternary true $pgPool.autoMigrate (kindIs "invalid" $pgPool.autoMigrate))
+-}}
+
+{{- $valkeyExt := .Values.valkey.external | default dict -}}
+{{- $valkeyClient := .Values.valkey.client | default dict -}}
+{{- $valkeySentinelCfg := .Values.valkey.sentinel | default dict -}}
+{{- $valkeyAddrs := list -}}
+{{- if .Values.valkey.enabled -}}
+  {{- $valkeyFull := include "kubea.valkeyFullname" . -}}
+  {{- if eq (.Values.valkey.mode | default "standalone") "sentinel" -}}
+    {{- $sName := include "kubea.valkeySentinelName" . -}}
+    {{- $sHeadless := include "kubea.valkeySentinelHeadlessName" . -}}
+    {{- $sPort := $valkeySentinelCfg.port | default 26379 -}}
+    {{- range $i := until (int ($valkeySentinelCfg.replicas | default 3)) -}}
+      {{- $valkeyAddrs = append $valkeyAddrs (printf "%s-%d.%s.%s.svc.cluster.local:%v" $sName $i $sHeadless $.Release.Namespace $sPort) -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $vPort := ((.Values.valkey.service | default dict).port) | default 6379 -}}
+    {{- $valkeyAddrs = list (printf "%s:%v" $valkeyFull $vPort) -}}
+  {{- end -}}
+{{- else -}}
+  {{- $valkeyAddrs = $valkeyExt.addrs | default list -}}
+{{- end -}}
+{{- $valkeyEffectiveMode := include "kubea.valkeyEffectiveMode" . -}}
+{{- $valkeyMaster := ternary ($valkeySentinelCfg.masterName | default "mymaster") ($valkeyExt.masterName | default "") (and .Values.valkey.enabled (eq $valkeyEffectiveMode "sentinel")) -}}
+{{- $valkeySentinelAuth := ternary ((.Values.valkey.auth | default dict).enabled | default false) (ternary true $valkeyExt.sentinelAuth (kindIs "invalid" $valkeyExt.sentinelAuth)) .Values.valkey.enabled -}}
+{{- $valkeyCfg := dict
+  "addrs" $valkeyAddrs
+  "mode" $valkeyEffectiveMode
+  "master_name" $valkeyMaster
+  "username" ($valkeyExt.username | default "")
+  "db" ($valkeyClient.db | default 0)
+  "tls_enabled" ($valkeyExt.tlsEnabled | default false)
+  "sentinel_auth" $valkeySentinelAuth
+  "dial_timeout_seconds" ($valkeyClient.dialTimeoutSeconds | default 5)
+  "read_timeout_seconds" ($valkeyClient.readTimeoutSeconds | default 3)
+  "write_timeout_seconds" ($valkeyClient.writeTimeoutSeconds | default 3)
+  "pool_size" ($valkeyClient.poolSize | default 32)
+-}}
+
+{{- $main := dict
+  "server" (dict "port" (printf "0.0.0.0:%v" .Values.service.ports.webhook))
+  "auth" (dict "username" .Values.auth.adminUsername)
+  "postgres" $pgCfg
+  "valkey" $valkeyCfg
+  "ha" (dict
+    "enabled" .Values.ha.enabled
+    "lease_name" .Values.ha.leaseName
+    "lease_duration_seconds" .Values.ha.leaseDurationSeconds
+    "renew_deadline_seconds" .Values.ha.renewDeadlineSeconds
+    "retry_period_seconds" .Values.ha.retryPeriodSeconds
+    "startup_test_notify" .Values.ha.startupTestNotify
+    "sidecar_storage_mode" $sidecarStorageMode
+    "legacy_import_mode" .Values.ha.legacyImportMode
+  )
+  "security" (dict
+    "session_ttl_hours" .Values.security.sessionTtlHours
+    "login_max_attempts" .Values.security.loginMaxAttempts
+    "login_lockout_minutes" .Values.security.loginLockoutMinutes
+    "password_min_length" .Values.security.passwordMinLength
+    "require_first_login_password_change" .Values.security.requireFirstLoginPasswordChange
+  )
+  "pulsehub" (dict
+    "url" .Values.integrations.pulsehub.url
+    "secret_name" (.Values.integrations.pulsehub.secretName | default "kubea-pulsehub-credential")
+  )
+  "agent" (dict
+    "enabled" .Values.sidecar.enabled
+    "sidecar_url" $sidecarUrl
+    "tool_result_max_bytes" .Values.sidecar.settings.toolResultMaxBytes
+    "max_concurrent_sessions" (ternary 12 .Values.sidecar.settings.maxConcurrentSessions (kindIs "invalid" .Values.sidecar.settings.maxConcurrentSessions))
+    "per_user_max_concurrent" (ternary 3 .Values.sidecar.settings.perUserMaxConcurrent (kindIs "invalid" .Values.sidecar.settings.perUserMaxConcurrent))
+    "queue_timeout_sec" (ternary 30 .Values.sidecar.settings.queueTimeoutSec (kindIs "invalid" .Values.sidecar.settings.queueTimeoutSec))
+    "agent_max_turns" (ternary 150 .Values.sidecar.settings.maxTurns (kindIs "invalid" .Values.sidecar.settings.maxTurns))
+    "alert_max_turns" (ternary 60 .Values.sidecar.settings.alertMaxTurns (kindIs "invalid" .Values.sidecar.settings.alertMaxTurns))
+    "stream_stall_ms" (ternary 180000 .Values.sidecar.settings.streamStallMs (kindIs "invalid" .Values.sidecar.settings.streamStallMs))
+    "tool_confirm_timeout_ms" (ternary 1800000 .Values.sidecar.settings.toolConfirmTimeoutMs (kindIs "invalid" .Values.sidecar.settings.toolConfirmTimeoutMs))
+    "session_idle_ttl_ms" (ternary 1800000 .Values.sidecar.settings.sessionIdleTtlMs (kindIs "invalid" .Values.sidecar.settings.sessionIdleTtlMs))
+    "skills_dir" "./skills"
+    "skills_state_file" "./data/agent_skills.json"
+    "providers_file" "./data/agent_providers.json"
+    "sidecar_settings_file" "./data/agent_sidecar_settings.json"
+    "sessions_file" "./data/agent_sessions.json"
+    "audit_file" "./data/agent_audit.jsonl"
+    "investigate_name_cooldown" .Values.sidecar.settings.investigateNameCooldown
+    "investigate_reports_file" "./data/agent_alert_reports.json"
+    "investigate_report_retention" .Values.sidecar.settings.investigateReportRetention
+    "schedules_file" "./data/agent_schedules.json"
+    "schedule_runs_file" "./data/agent_schedule_runs.json"
+  )
+  "grafana" (dict
+    "force_backend" .Values.integrations.grafana.forceBackend
+    "endpoint" .Values.integrations.grafana.endpoint
+    "external_url" .Values.integrations.grafana.externalUrl
+    "username" .Values.integrations.grafana.username
+    "timeout_seconds" .Values.integrations.grafana.timeoutSeconds
+    "backends" (dict
+      "prom_grafana" (dict
+        "endpoint" .Values.integrations.grafana.backends.promGrafana.endpoint
+        "external_url" .Values.integrations.grafana.backends.promGrafana.externalUrl
+        "timeout" .Values.integrations.grafana.backends.promGrafana.timeout
+      )
+      "vm_grafana" (dict
+        "endpoint" .Values.integrations.grafana.backends.vmGrafana.endpoint
+        "external_url" .Values.integrations.grafana.backends.vmGrafana.externalUrl
+        "timeout" .Values.integrations.grafana.backends.vmGrafana.timeout
+      )
+      "vmks_grafana" (dict
+        "endpoint" .Values.integrations.grafana.backends.vmksGrafana.endpoint
+        "external_url" .Values.integrations.grafana.backends.vmksGrafana.externalUrl
+        "timeout" .Values.integrations.grafana.backends.vmksGrafana.timeout
+      )
+    )
+  )
+  "apm" (dict
+    "clickhouse_addr" .Values.integrations.apm.clickhouseAddr
+    "clickhouse_database" .Values.integrations.apm.clickhouseDatabase
+    "clickhouse_user" .Values.integrations.apm.clickhouseUser
+    "metrics_endpoint" .Values.integrations.apm.metricsEndpoint
+    "profile_ttl_seconds" .Values.integrations.apm.profileTtlSeconds
+    "timeout_seconds" .Values.integrations.apm.timeoutSeconds
+  )
+  "notifiers_file" "./data/notifiers.json"
+  "platform_audit_file" "./data/platform_audit.jsonl"
+  "hosts_file" "./data/hosts.json"
+  "host_audit_file" "./data/host_audit.jsonl"
+-}}
+{{- $mainMerged := mustMergeOverwrite (deepCopy $main) (.Values.configOverrides.main | default dict) -}}
+
+{{- /* CRITICAL: 始终保留 wechat/dingtalk/feishu 三个键，否则 Go applyEnvOverrides 会静默跳过对应环境变量覆盖；且绝不在 ConfigMap 写入带密钥的 Webhook URL */ -}}
+{{- $notifiers := dict -}}
+{{- range $ch := list "wechat" "dingtalk" "feishu" -}}
+  {{- $_ := set $notifiers $ch (dict "webhook_url" "placeholder-override-with-env") -}}
+{{- end -}}
+
+{{- $monitor := dict
+  "client" (.Values.integrations.notifiers.activeClients | default (list "wechat"))
+  "notifiers" $notifiers
+  "filter" (dict
+    "alert_name" (dict
+      "include" (.Values.features.alertPipeline.filter.alertName.include | default list)
+      "exclude" (.Values.features.alertPipeline.filter.alertName.exclude | default list)
+    )
+    "severity" (dict
+      "include" (.Values.features.alertPipeline.filter.severity.include | default list)
+      "exclude" (.Values.features.alertPipeline.filter.severity.exclude | default list)
+    )
+  )
+  "clickhouse" (dict
+    "host" .Values.integrations.clickhouse.host
+    "port" .Values.integrations.clickhouse.port
+    "database" .Values.integrations.clickhouse.database
+    "username" .Values.integrations.clickhouse.username
+  )
+  "monitor" (dict
+    "default_slo" .Values.features.monitor.defaultSlo
+    "domain_slos" (.Values.features.monitor.domainSlos | default dict)
+    "domain_allowlist" (.Values.features.monitor.domainAllowlist | default list)
+    "sla_settings_file" "./data/monitor_sla_settings.json"
+    "ignore_websocket" .Values.features.monitor.ignoreWebsocket
+    "websocket_paths" (.Values.features.monitor.websocketPaths | default list)
+    "ignored_paths" (.Values.features.monitor.ignoredPaths | default list)
+    "latency_exempt_paths" (.Values.features.monitor.latencyExemptPaths | default list)
+    "service_mappings" (.Values.features.monitor.serviceMappings | default list)
+  )
+  "nginx_alert" (dict
+    "enabled" .Values.features.nginxAlert.enabled
+    "check_interval" .Values.features.nginxAlert.checkInterval
+    "rule_schema_version" .Values.features.nginxAlert.ruleSchemaVersion
+    "eval_window_minutes" .Values.features.nginxAlert.evalWindowMinutes
+    "min_requests" .Values.features.nginxAlert.minRequests
+    "error_5xx_enabled" .Values.features.nginxAlert.error5xxEnabled
+    "error_5xx_rate_p2" .Values.features.nginxAlert.error5xxRateP2
+    "error_5xx_rate_p1" .Values.features.nginxAlert.error5xxRateP1
+    "error_5xx_min_count" .Values.features.nginxAlert.error5xxMinCount
+    "latency_enabled" .Values.features.nginxAlert.latencyEnabled
+    "latency_increase_p2" .Values.features.nginxAlert.latencyIncreaseP2
+    "latency_increase_p1" .Values.features.nginxAlert.latencyIncreaseP1
+    "latency_min_p95_ms" .Values.features.nginxAlert.latencyMinP95Ms
+    "latency_min_delta_ms" .Values.features.nginxAlert.latencyMinDeltaMs
+    "latency_p1_floor_ms" .Values.features.nginxAlert.latencyP1FloorMs
+    "slow_cancel_enabled" .Values.features.nginxAlert.slowCancelEnabled
+    "slow_cancel_rate_p3" .Values.features.nginxAlert.slowCancelRateP3
+    "slow_cancel_min_seconds" .Values.features.nginxAlert.slowCancelMinSeconds
+    "slow_cancel_min_count" .Values.features.nginxAlert.slowCancelMinCount
+    "client_4xx_enabled" .Values.features.nginxAlert.client4xxEnabled
+    "client_4xx_rate_p3" .Values.features.nginxAlert.client4xxRateP3
+    "client_4xx_min_count" .Values.features.nginxAlert.client4xxMinCount
+    "client_4xx_ignore_404" .Values.features.nginxAlert.client4xxIgnore404
+    "short_window_minutes" .Values.features.nginxAlert.shortWindowMinutes
+    "long_window_minutes" .Values.features.nginxAlert.longWindowMinutes
+    "yesterday_pad_minutes" .Values.features.nginxAlert.yesterdayPadMinutes
+    "short_window_min_requests" .Values.features.nginxAlert.shortWindowMinRequests
+    "long_window_min_requests" .Values.features.nginxAlert.longWindowMinRequests
+    "interface_p99_error_rate_p3" .Values.features.nginxAlert.interfaceP99ErrorRateP3
+    "interface_p95_error_rate_p2" .Values.features.nginxAlert.interfaceP95ErrorRateP2
+    "interface_p95_error_rate_p1" .Values.features.nginxAlert.interfaceP95ErrorRateP1
+    "interface_p95_fluctuation_p1" .Values.features.nginxAlert.interfaceP95FluctuationP1
+    "service_p99_error_rate_p1" .Values.features.nginxAlert.serviceP99ErrorRateP1
+    "service_p95_fluctuation_p1" .Values.features.nginxAlert.serviceP95FluctuationP1
+    "fluctuation_min_delta_ms" .Values.features.nginxAlert.fluctuationMinDeltaMs
+    "sustain_cycles" .Values.features.nginxAlert.sustainCycles
+    "resolve_cycles" .Values.features.nginxAlert.resolveCycles
+  )
+  "alert_pipeline" (dict
+    "repeat_interval" .Values.features.alertPipeline.repeatInterval
+    "silences_file" "./data/silences.json"
+    "states_file" "./data/alert_states.json"
+    "inhibit_rules" (.Values.features.alertPipeline.inhibitRules | default list)
+  )
+  "traffic_alert" (dict
+    "enabled" .Values.features.trafficAlert.enabled
+    "check_interval" .Values.features.trafficAlert.checkInterval
+    "request_size_threshold" .Values.features.trafficAlert.requestSizeThreshold
+    "response_size_threshold" .Values.features.trafficAlert.responseSizeThreshold
+    "time_window" .Values.features.trafficAlert.timeWindow
+    "count_threshold" .Values.features.trafficAlert.countThreshold
+  )
+  "alertmanager" (dict
+    "api_url" .Values.integrations.alertmanager.apiUrl
+    "reconcile_interval" .Values.integrations.alertmanager.reconcileInterval
+  )
+  "metrics" (dict
+    "force_backend" .Values.integrations.metrics.forceBackend
+    "backends" (dict
+      "prometheus" (dict
+        "endpoint" .Values.integrations.metrics.backends.prometheus.endpoint
+        "timeout" .Values.integrations.metrics.backends.prometheus.timeout
+        "alertmanager_url" .Values.integrations.metrics.backends.prometheus.alertmanagerUrl
+      )
+      "vm_prometheus" (dict
+        "endpoint" .Values.integrations.metrics.backends.vmPrometheus.endpoint
+        "timeout" .Values.integrations.metrics.backends.vmPrometheus.timeout
+        "tenant_id" .Values.integrations.metrics.backends.vmPrometheus.tenantId
+        "alertmanager_url" .Values.integrations.metrics.backends.vmPrometheus.alertmanagerUrl
+      )
+      "vm_vmks" (dict
+        "endpoint" .Values.integrations.metrics.backends.vmKs.endpoint
+        "timeout" .Values.integrations.metrics.backends.vmKs.timeout
+        "tenant_id" .Values.integrations.metrics.backends.vmKs.tenantId
+        "alertmanager_url" .Values.integrations.metrics.backends.vmKs.alertmanagerUrl
+      )
+    )
+  )
+-}}
+{{- $monitorMerged := mustMergeOverwrite (deepCopy $monitor) (.Values.configOverrides.monitor | default dict) -}}
+
+{{- $rawTargetNamespaces := .Values.features.oomAutoDump.query.targetNamespaces | default list -}}
+{{- $targetNamespaces := list -}}
+{{- range $ns := $rawTargetNamespaces -}}
+  {{- if not (empty $ns) -}}
+    {{- $targetNamespaces = append $targetNamespaces $ns -}}
+  {{- end -}}
+{{- end -}}
+{{- if eq (len $targetNamespaces) 0 -}}
+  {{- $targetNamespaces = list (.Values.server.appNamespace | default "default") -}}
+{{- end -}}
+{{- $oomWebhook := dict
+  "listen_addr" (printf "0.0.0.0:%v" .Values.service.ports.admission)
+  "service_namespace" .Release.Namespace
+  "service_name" $svcName
+  "service_port" (int .Values.service.ports.admission)
+  "tls_secret_name" (.Values.features.oomAutoDump.webhook.tlsSecretName | default "kubea-webhook-tls")
+  "webhook_config_name" (include "kubea.oomWebhookConfigName" .)
+  "callback_url" (printf "http://%s.%s.svc:%v/oom-hook" $svcName .Release.Namespace .Values.service.ports.webhook)
+-}}
+{{- if not (kindIs "invalid" .Values.features.oomAutoDump.webhook.enabled) -}}
+  {{- $_ := set $oomWebhook "enabled" .Values.features.oomAutoDump.webhook.enabled -}}
+{{- end -}}
+
+{{- $s3Region := .Values.integrations.minio.region | default (ternary .Values.rustfs.region "" .Values.rustfs.enabled) -}}
+{{- $dump := dict
+  "dump" (dict
+    "minio" (dict
+      "endpoint" (include "kubea.rustfsEndpoint" .)
+      "external_endpoint" (.Values.integrations.minio.externalEndpoint | default "")
+      "access_key" .Values.integrations.minio.accessKey
+      "bucket_name" .Values.integrations.minio.bucketName
+      "use_ssl" .Values.integrations.minio.useSsl
+      "region" $s3Region
+    )
+    "dump_path" .Values.features.oomAutoDump.dump.path
+    "enable_auto_upload" .Values.features.oomAutoDump.dump.enableAutoUpload
+    "enable_notification" .Values.features.oomAutoDump.dump.enableNotification
+    "retention_days" .Values.features.oomAutoDump.dump.retentionDays
+  )
+  "log_oom_autodump" (dict
+    "enabled" .Values.features.oomAutoDump.enabled
+    "trigger_mode" .Values.features.oomAutoDump.triggerMode
+    "webhook" $oomWebhook
+    "force_backend" .Values.integrations.logs.forceBackend
+    "backends" (dict
+      "loki_standalone" (dict
+        "endpoint" .Values.integrations.logs.backends.lokiStandalone.endpoint
+        "timeout" .Values.integrations.logs.backends.lokiStandalone.timeout
+      )
+      "loki_cluster" (dict
+        "endpoint" .Values.integrations.logs.backends.lokiCluster.endpoint
+        "timeout" .Values.integrations.logs.backends.lokiCluster.timeout
+        "tenant_id" .Values.integrations.logs.backends.lokiCluster.tenantId
+      )
+      "vlog_cluster" (dict
+        "endpoint" .Values.integrations.logs.backends.vlogCluster.endpoint
+        "timeout" .Values.integrations.logs.backends.vlogCluster.timeout
+        "tenant_id" .Values.integrations.logs.backends.vlogCluster.tenantId
+      )
+    )
+    "loki" (dict
+      "endpoint" .Values.integrations.logs.legacyLoki.endpoint
+      "timeout" .Values.integrations.logs.legacyLoki.timeout
+      "mode" .Values.integrations.logs.legacyLoki.mode
+      "tenant_id" .Values.integrations.logs.legacyLoki.tenantId
+    )
+    "query" (dict
+      "poll_interval" .Values.features.oomAutoDump.query.pollInterval
+      "lookback_window" .Values.features.oomAutoDump.query.lookbackWindow
+      "target_namespaces" $targetNamespaces
+      "exclude_apps" (.Values.features.oomAutoDump.query.excludeApps | default list)
+      "patterns" (.Values.features.oomAutoDump.query.patterns | default list)
+    )
+    "dedup" (dict
+      "dump_window_hours" .Values.features.oomAutoDump.dedup.dumpWindowHours
+      "state_file" "./data/oom_dump_windows.json"
+    )
+    "auto_trigger" (dict
+      "default_cluster" .Values.clusterName
+    )
+  )
+-}}
+{{- $dumpMerged := mustMergeOverwrite (deepCopy $dump) (.Values.configOverrides.dump | default dict) -}}
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kubea.configMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubea.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- toYaml $mainMerged | nindent 4 }}
+  config-monitor.yaml: |
+    {{- toYaml $monitorMerged | nindent 4 }}
+  config-dump.yaml: |
+    {{- toYaml $dumpMerged | nindent 4 }}

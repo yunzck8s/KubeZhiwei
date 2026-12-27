@@ -1,0 +1,83 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool, specifically when used with LiteIDE
+*.out
+
+# Dependency directories (remove the comment below to include it)
+vendor/
+
+# Go workspace file
+go.work
+
+# IDE - GoLand/VSCode
+.idea/
+.vscode/
+*.iml
+
+# Compiled Object files, Static and Dynamic libs
+*.o
+*.a
+
+# Project binary
+/KubeZhiwei
+/kubea
+main
+
+# Go debug files
+__debug_bin*
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Local development
+*.env
+*.env.local
+.env*
+
+# Log files
+*.log
+/logs/
+
+# Testing and coverage
+/test-results/
+coverage.html
+coverage.out
+*.coverprofile
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+
+# Database files
+*.db
+*.sqlite
+
+# Documentation artifacts
+/docs/**/*.log
+/docs/**/*.tmp
+
+# Local MCP config and skill lock cache
+.mcp.json
+skills-lock.json
+__pycache__/
+*.pyc
+# Arthas 预置包（二进制，勿入库；由 scripts/fetch-arthas.sh 或镜像构建生成）
+/arthas/*.tar.gz
+
+# 镜像打包产物（scripts/build-images.sh 输出）
+/dist/
+
+# Agent 运行时数据（含 provider API key 明文、会话与审计记录，勿入库）
+/data/
+.scratch/
+.workbuddy/

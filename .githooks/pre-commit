@@ -1,0 +1,56 @@
+#!/usr/bin/env sh
+set -ef
+
+# Only fixed gate IDs cross the shell boundary. The classifier checks staged
+# writes and accounts for deletions and both paths of a rename.
+gates=$(node scripts/change-scope.mjs --pre-commit)
+for gate in $gates; do
+  echo "[pre-commit] Running $gate..."
+  case "$gate" in
+    go)
+      go vet ./config/... ./controller/... ./middle/... ./model/... ./service/... ./store/... ./third/... ./utils/... ./internal/... ./cmd/... ./web/... ./scripts/helmschema/... .
+      go build ./...
+      go test ./config/... ./controller/... ./middle/... ./model/... ./service/... ./store/... ./third/... ./utils/... ./internal/... ./cmd/... ./scripts/helmschema/... .
+      ;;
+    web)
+      npm --prefix web run lint
+      npm --prefix web run typecheck
+      npm --prefix web test
+      ;;
+    web-contracts)
+      (cd web && node --test tests/remediationModel.test.ts tests/interactiveToolsContract.test.ts tests/toolDecisionPolicy.test.ts tests/openapiWireContract.test.ts)
+      ;;
+    sidecar)
+      if [ ! -f agent-sidecar/node_modules/typescript/bin/tsc ]; then
+        echo "[pre-commit] agent-sidecar/ changed; run 'npm --prefix agent-sidecar ci' first." >&2
+        exit 1
+      fi
+      npm --prefix agent-sidecar run typecheck
+      npm --prefix agent-sidecar test
+      ;;
+    sidecar-contracts) npm --prefix agent-sidecar test ;;
+    lines) node scripts/check-file-lines.mjs ;;
+    context-todo) node scripts/check-context-todo.mjs ;;
+    notes) node scripts/verify-agent-notes.mjs ;;
+    skills) node scripts/verify-agent-skills.mjs ;;
+    doc-links) node scripts/verify-doc-links.mjs ;;
+    harness-tests) node --test "scripts/tests/*.test.mjs" ;;
+    helm-schema) go test ./scripts/helmschema/... ;;
+    helm)
+      if command -v helm >/dev/null 2>&1; then
+        helm lint deploy/helm/kubea --with-subcharts
+        helm lint deploy/helm/kubea --with-subcharts --set valkey.mode=sentinel
+        helm lint deploy/helm/kubea --with-subcharts -f deploy/helm/kubea/examples/values-standalone.yaml
+        helm lint deploy/helm/kubea --with-subcharts -f deploy/helm/kubea/examples/values-prod.yaml
+        helm lint deploy/helm/kubea --with-subcharts -f deploy/helm/kubea/examples/values-offline.yaml
+        node scripts/check-helm.mjs
+      else
+        echo "[pre-commit] WARNING: helm CLI not installed; skipping helm lint and check-helm.mjs." >&2
+      fi
+      ;;
+    *)
+      echo "[pre-commit] Unknown gate: $gate" >&2
+      exit 1
+      ;;
+  esac
+done

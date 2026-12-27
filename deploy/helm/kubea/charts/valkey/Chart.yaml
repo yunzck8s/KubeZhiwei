@@ -1,0 +1,6 @@
+apiVersion: v2
+name: valkey
+description: Embedded Valkey 9.1 subchart (standalone or coordinated sentinel HA) for KubeZhiwei
+type: application
+version: 0.1.0
+appVersion: "9.1.4-alpine"

@@ -1,6 +1,16 @@
-# KubeZhiwei 知微
+<p align="center">
+  <img src="web/public/favicon.svg" width="80" height="80" alt="知微标志，六边形中的圆点与涟漪">
+</p>
 
-知微（KubeZhiwei）是一个面向运维与 SRE 的 Kubernetes 集群管理与故障诊断平台，把资源管理、日志与指标查询、告警处理、Java 内存诊断、发布操作和 AI 助手整合在一个 Web 控制台中。名称取自“见微知著”。
+<h1 align="center">KubeZhiwei 知微</h1>
+
+<p align="center">面向运维与 SRE 的开源 Kubernetes 集群管理与故障诊断平台</p>
+
+[本地开发](#本地开发) · [部署指南](#容器与-kubernetes-部署) · [社区路线图](ROADMAP.md) · [参与贡献](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+
+知微取自“见微知著”。当一个 Pod 反复重启时，你可以在同一个 Web 控制台里查看事件、对照内存曲线、检索日志，再用 AI 助手梳理可能的原因。
+
+**欢迎一起做知微。** 我们正在[邀请大家一起设计 Logo](ROADMAP.md#邀请大家一起设计知微的-logo)。你也可以从[新手任务](ROADMAP.md#适合第一次参与的任务)里选一项，分享一次脱敏的排障经历、改进安装说明，或补一个测试。
 
 ## 主要功能
 
